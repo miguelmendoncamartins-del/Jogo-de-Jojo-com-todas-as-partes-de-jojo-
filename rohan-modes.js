@@ -3,9 +3,9 @@ const STORAGE_KEY = 'eternal-destiny-rohan-modes-v1';
 export const ROHAN_MODES = Object.freeze([
   { id: 'story', title: 'Modo História', description: 'Campanhas das nove partes e progressão original.', status: 'Disponível' },
   { id: 'versus', title: 'Modo Versus', description: 'Confronto local com lutadores desbloqueados pelas campanhas.', status: 'Disponível' },
-  { id: 'multiplayer', title: 'Modo Multiplayer', description: 'Jogue versus com outra pessoa em uma sala protegida por código e senha.', status: 'Rede local' },
-  { id: 'ranked', title: 'Modo Ranqueado', description: 'Pontuação local preparada para pareamento competitivo.', status: 'Local' },
-  { id: 'tournament', title: 'Modo Torneio', description: 'Chave eliminatória local com até 16 participantes.', status: 'Local' },
+  { id: 'multiplayer', title: 'Modo Multiplayer', description: 'Escolha Rankeada, Versus ou Torneio e conecte-se por código e senha.', status: 'Rede local' },
+  { id: 'ranked', title: 'Modo Ranqueado', description: 'Duelo online com pontuação registrada no perfil.', status: 'Rede local' },
+  { id: 'tournament', title: 'Modo Torneio', description: 'Partida online de torneio em uma sala de rede.', status: 'Rede local' },
   { id: 'party', title: 'Party Game', description: 'Desafios rápidos de reação e observação.', status: 'Disponível' },
   { id: 'beat-em-up', title: "Beat 'em Up", description: 'Ondas de inimigos e chefes em arenas locais.', status: 'Local' },
   { id: 'stealth', title: 'Modo Furtividade', description: 'Objetivos secretos e áreas de detecção.', status: 'Jogável' },
