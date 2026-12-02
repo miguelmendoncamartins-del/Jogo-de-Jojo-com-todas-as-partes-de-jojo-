@@ -441,8 +441,8 @@ h1 { margin: 5px 0 0; font: 700 27px/.95 'Barlow Condensed', sans-serif; }
   .attack-button { min-height: 42px; right: 8px; bottom: 8px; }
 }
 @media (pointer: coarse), (max-width: 760px) {
-  .local-pvp .touch-controls { display: none; }
-  .local-pvp .mobile-dash-controls { display: none; }
+  .local-pvp:not(.network-pvp) .touch-controls { display: none; }
+  .local-pvp:not(.network-pvp) .mobile-dash-controls { display: none; }
 }
 @media (max-width: 420px) {
   .touch-joystick { width: 88px; height: 88px; }

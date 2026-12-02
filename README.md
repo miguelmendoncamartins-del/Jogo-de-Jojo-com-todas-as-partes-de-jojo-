@@ -31,9 +31,9 @@ O workflow `.github/workflows/deploy.yml` executa `actions/configure-pages`, rod
 
 ### Salas multiplayer
 
-O serviço de salas incluído neste repositório roda no servidor Node/Vite, em memória. Para jogar na mesma rede Wi‑Fi, inicie no computador anfitrião com `npm install` e `npm run dev`. No outro computador, abra o endereço de rede mostrado pelo Vite (por exemplo `http://192.168.1.20:5173`), entre no mesmo modo multiplayer e use o código e a senha da sala. `npm run preview` também executa o serviço para conferir localmente a versão de produção.
+Em hospedagem estática, as salas usam conexão WebRTC entre os navegadores com PeerJS para sinalização. Crie a sala e compartilhe o endereço publicado, o código de seis caracteres e a senha; a outra pessoa pode entrar pelo computador ou celular. A senha é conferida pelo navegador anfitrião e os dados do jogo seguem pela conexão WebRTC. O PeerJS Cloud é um serviço externo e precisa estar acessível para ambos; algumas redes podem bloquear WebRTC.
 
-O GitHub Pages hospeda somente arquivos estáticos e não executa esse serviço. Portanto, as salas não podem ser criadas no endereço publicado pelo Pages; para jogar pela internet, é necessário hospedar a aplicação e a API de salas em um servidor Node acessível aos dois jogadores. As salas ficam na memória e desaparecem quando o servidor reinicia.
+Para testar pela rede local, também é possível iniciar `npm run dev`; nesse caso, o servidor do Vite hospeda a API de salas. Em hospedagens estáticas como GitHub Pages, o jogo usa o caminho WebRTC, pois o Pages não executa APIs Node.
 
 ### Progressão
 

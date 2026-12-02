@@ -971,6 +971,7 @@ function resetBattle(mode = state.mode, { localPvp = false, opponentIndex = 1, t
   state.player = { x: state.localPvp ? 300 : 380, y: 320, facingX: 1, facingY: 0, hp: 100, maxHp: 100, energy: 100, maxEnergy: 100, attackTimer: 0, attackAction: 'special', hitFlash: 0, isMoving: false, dashTime: 0, dashCooldown: 0, dashX: 1, dashY: 0, statuses: { freeze: 0, slow: 0, confuse: 0, burn: 0, burnTick: 0 }, physicsZone: null, body: null };
   state.touchAxis = { x: 0, y: 0 };
   document.body.classList.toggle('local-pvp', state.localPvp);
+  document.body.classList.toggle('network-pvp', Boolean(lanMatch));
   $('#canvas-hint').innerHTML = state.localPvp
     ? 'P1 WASD MOVER <span>·</span> SHIFT CORRER <span>·</span> Q DASH <span>·</span> J ATACAR <span>····</span> P2 SETAS <span>·</span> SHIFT DIREITO CORRER <span>·</span> NUM 0 DASH <span>·</span> ENTER ATACAR'
     : 'W A S D MOVER <span>·</span> J GOLPEAR <span>·</span> 1–4 PODERES <span>·</span> F INTERAGIR <span>·</span> E ASSISTIR';
@@ -3026,7 +3027,10 @@ $('#mobile-run-button').addEventListener('pointerdown', (event) => {
 ['pointerup', 'pointercancel', 'lostpointercapture'].forEach((eventName) => {
   $('#mobile-run-button').addEventListener(eventName, () => state.keys.delete('run-touch'));
 });
-$('#mobile-dash-button').addEventListener('click', () => startDash(state.player));
+$('#mobile-dash-button').addEventListener('click', () => {
+  if (lanMatch?.slot === 1) lanActionCounts.dash += 1;
+  startDash(state.player);
+});
 const deviceControlQuery = window.matchMedia('(pointer: coarse), (max-width: 760px)');
 function updateDeviceControls() {
   const touchMode = deviceControlQuery.matches || window.matchMedia('(pointer: coarse)').matches;
@@ -3050,6 +3054,7 @@ $('#power-row').addEventListener('click', (event) => {
 });
 $('#attack-button').addEventListener('click', () => {
   $('#game').focus({ preventScroll: true });
+  if (lanMatch?.slot === 1) lanActionCounts.attack += 1;
   performBasicAttack();
 });
 $('#interact-button').addEventListener('click', interactWithStoryObjective);
@@ -3284,6 +3289,7 @@ function returnSelectionToModes(selectionId) {
     if (lanPollTimer) clearInterval(lanPollTimer);
     if (lanInputTimer) clearInterval(lanInputTimer);
     if (lanSnapshotTimer) clearInterval(lanSnapshotTimer);
+    if (lanMatch.p2p) closeP2PSession();
     lanMatch = null;
   }
   choosingOnlineMode = false;
@@ -3407,6 +3413,185 @@ let lanInputTimer = null;
 let lanSnapshotTimer = null;
 let lanRemoteActions = { attack: 0, dash: 0 };
 let lanActionCounts = { attack: 0, dash: 0 };
+let p2pPeer = null;
+let p2pConnection = null;
+let p2pRequestId = 0;
+let peerLibraryPromise = null;
+const p2pPendingRequests = new Map();
+
+function makeRoomCode() {
+  const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+  return Array.from({ length: 6 }, () => alphabet[Math.floor(Math.random() * alphabet.length)]).join('');
+}
+
+function createPeer() {
+  if (typeof window.Peer !== 'function') {
+    throw new Error('Não foi possível carregar o serviço de conexão. Verifique a internet e recarregue o jogo.');
+  }
+  return new window.Peer();
+}
+
+function loadPeerLibrary() {
+  if (typeof window.Peer === 'function') return Promise.resolve();
+  if (peerLibraryPromise) return peerLibraryPromise;
+  const attempt = new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = 'https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js';
+    script.onload = () => typeof window.Peer === 'function' ? resolve() : reject(new Error('A biblioteca de conexão não carregou.'));
+    script.onerror = () => reject(new Error('Não foi possível carregar a conexão multiplayer. Verifique a internet.'));
+    document.head.append(script);
+  });
+  peerLibraryPromise = attempt.catch((error) => { peerLibraryPromise = null; throw error; });
+  return peerLibraryPromise;
+}
+
+function waitForPeerOpen(peer) {
+  return new Promise((resolve, reject) => {
+    const timer = window.setTimeout(() => reject(new Error('Tempo esgotado ao conectar ao serviço de salas.')), 12000);
+    peer.once('open', (id) => { clearTimeout(timer); resolve(id); });
+    peer.once('error', (error) => { clearTimeout(timer); reject(new Error(`Falha na conexão online: ${error.message || error.type || 'verifique a internet'}.`)); });
+  });
+}
+
+function attachP2PConnection(connection, { onJoin } = {}) {
+  connection.on('data', (message) => {
+    if (message?.type === 'join' && onJoin) {
+      const result = onJoin(message);
+      connection.send({ type: 'join-result', ...result });
+      return;
+    }
+    if (message?.type === 'join-result') {
+      if (message.ok) {
+        p2pConnection = connection;
+        connection.__joinResolve?.(message);
+      } else connection.__joinReject?.(new Error(message.error || 'Não foi possível entrar na sala.'));
+      return;
+    }
+    if (message?.type === 'rpc-result') {
+      const pending = p2pPendingRequests.get(message.id);
+      if (!pending) return;
+      clearTimeout(pending.timer);
+      p2pPendingRequests.delete(message.id);
+      if (message.error) pending.reject(new Error(message.error)); else pending.resolve(message.result);
+      return;
+    }
+    if (message?.type === 'rpc' && lanMatch?.slot === 0) {
+      try {
+        const result = handleP2PRoomRequest(1, message.path, message.body);
+        connection.send({ type: 'rpc-result', id: message.id, result });
+      } catch (error) {
+        connection.send({ type: 'rpc-result', id: message.id, error: error.message });
+      }
+    }
+  });
+  connection.on('close', () => {
+    if (p2pConnection === connection) p2pConnection = null;
+    if (lanMatch) $('#versus-hint').textContent = 'A conexão com a outra pessoa foi encerrada.';
+  });
+}
+
+function handleP2PRoomRequest(slot, path, body = {}) {
+  const room = lanMatch?.room;
+  if (!room) throw new Error('A sala não está mais ativa.');
+  const action = path.split('/').filter(Boolean).at(-1);
+  if (action === 'select') {
+    const character = String(body.character || '');
+    if (!/^[a-z0-9-]{1,32}$/.test(character)) throw new Error('Personagem inválido.');
+    room.players[slot].character = character;
+    return { players: room.players.map(({ name, character: selected }) => ({ name, character: selected })) };
+  }
+  if (action === 'start') {
+    if (slot !== 0) throw new Error('Somente quem criou a sala pode iniciar.');
+    if (room.players.length !== 2 || room.players.some((player) => !player.character)) throw new Error('Os dois jogadores precisam entrar e escolher um personagem.');
+    room.started = true;
+    return { started: true };
+  }
+  if (action === 'poll') return { code: room.code, mode: room.mode, players: room.players.map(({ name, character }) => ({ name, character })), inputs: room.inputs, snapshot: room.snapshot, started: room.started };
+  if (action === 'input') {
+    room.inputs[slot] = {
+      x: Math.max(-1, Math.min(1, Number(body.input?.x) || 0)),
+      y: Math.max(-1, Math.min(1, Number(body.input?.y) || 0)),
+      running: Boolean(body.input?.running),
+      attack: Math.max(room.inputs[slot].attack, Number(body.input?.attack) || 0),
+      dash: Math.max(room.inputs[slot].dash, Number(body.input?.dash) || 0),
+    };
+    return { ok: true };
+  }
+  if (action === 'snapshot') {
+    if (slot !== 0) throw new Error('Somente quem criou a sala pode publicar a partida.');
+    room.snapshot = body.snapshot;
+    return { ok: true };
+  }
+  throw new Error('Ação de sala inválida.');
+}
+
+async function createP2PRoom(password) {
+  await loadPeerLibrary();
+  let code = '';
+  let roomPeer = null;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    code = makeRoomCode();
+    roomPeer = new window.Peer(`eternal-${code.toLowerCase()}`);
+    p2pPeer = roomPeer;
+    try {
+      await waitForPeerOpen(roomPeer);
+      break;
+    } catch (error) {
+      roomPeer.destroy();
+      if (attempt === 2) { p2pPeer = null; throw new Error(`Não foi possível criar a sala online. ${error.message || 'Tente novamente.'}`); }
+    }
+  }
+  lanMatch = {
+    code, token: 'peer-host', slot: 0, rankedResultRecorded: false, p2p: true,
+    room: { code, mode: activeMatchMode, players: [{ name: gameSettings.playerName, character: null }], inputs: [{ x: 0, y: 0, running: false, attack: 0, dash: 0 }, { x: 0, y: 0, running: false, attack: 0, dash: 0 }], snapshot: null, started: false },
+  };
+  roomPeer.on('connection', (connection) => {
+    if (lanMatch.room.players.length >= 2) { connection.on('open', () => connection.close()); return; }
+    attachP2PConnection(connection, {
+      onJoin: (message) => {
+        if (String(message.password || '') !== password) return { ok: false, error: 'Senha da sala incorreta.' };
+        if (lanMatch.room.players.length >= 2) return { ok: false, error: 'A sala já está cheia.' };
+        lanMatch.room.players.push({ name: String(message.name || 'Jogador 2').slice(0, 24), character: null });
+        p2pConnection = connection;
+        return { ok: true, code, slot: 1, p2p: true, room: { code, mode: lanMatch.room.mode, players: lanMatch.room.players.map(({ name, character }) => ({ name, character })), started: false } };
+      },
+    });
+  });
+  return { code, token: 'peer-host', slot: 0, room: lanMatch.room };
+}
+
+async function joinP2PRoom(code, password) {
+  await loadPeerLibrary();
+  const peer = createPeer();
+  p2pPeer = peer;
+  try {
+    await waitForPeerOpen(peer);
+    const connection = peer.connect(`eternal-${code.toLowerCase()}`, { reliable: true });
+    const result = await new Promise((resolve, reject) => {
+      const timer = window.setTimeout(() => reject(new Error('A sala não respondeu. Confira o código e tente novamente.')), 15000);
+      connection.__joinResolve = (message) => { clearTimeout(timer); resolve(message); };
+      connection.__joinReject = (error) => { clearTimeout(timer); reject(error); };
+      attachP2PConnection(connection);
+      connection.on('open', () => connection.send({ type: 'join', password, name: gameSettings.playerName }));
+      connection.on('error', () => { clearTimeout(timer); reject(new Error('Não foi possível conectar. Confira o código da sala e tente novamente.')); });
+    });
+    return { ...result, token: 'peer-guest', p2p: true };
+  } catch (error) {
+    peer.destroy();
+    if (p2pPeer === peer) p2pPeer = null;
+    p2pConnection = null;
+    throw error;
+  }
+}
+
+function closeP2PSession() {
+  for (const pending of p2pPendingRequests.values()) { clearTimeout(pending.timer); pending.reject(new Error('Conexão encerrada.')); }
+  p2pPendingRequests.clear();
+  p2pConnection?.close();
+  p2pPeer?.destroy();
+  p2pConnection = null;
+  p2pPeer = null;
+}
 
 function launchLanBattle() {
   if (!lanMatch?.room?.started || state.mode === 'versus' && gameStarted && $('#versus-select').hidden) return;
@@ -3435,6 +3620,19 @@ function launchLanBattle() {
 }
 
 async function lanRequest(path, body, token) {
+  if (lanMatch?.p2p) {
+    if (lanMatch.slot === 0) return handleP2PRoomRequest(0, path, body || {});
+    if (!p2pConnection?.open) throw new Error('A conexão da sala caiu. Volte ao menu e entre novamente.');
+    const id = ++p2pRequestId;
+    return new Promise((resolve, reject) => {
+      const timer = window.setTimeout(() => {
+        p2pPendingRequests.delete(id);
+        reject(new Error('O outro jogador não respondeu. Verifique a conexão.'));
+      }, 10000);
+      p2pPendingRequests.set(id, { resolve, reject, timer });
+      p2pConnection.send({ type: 'rpc', id, path, body: body || {} });
+    });
+  }
   const headers = { 'Accept': 'application/json' };
   if (body) headers['Content-Type'] = 'application/json';
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -3454,7 +3652,7 @@ async function lanRequest(path, body, token) {
 }
 
 function trackLanRoom(result) {
-  lanMatch = { code: result.code, token: result.token, slot: result.slot, room: result.room, rankedResultRecorded: false };
+  lanMatch = { code: result.code, token: result.token, slot: result.slot, room: result.room, rankedResultRecorded: false, p2p: Boolean(result.p2p) };
   activeMatchMode = result.room?.mode || activeMatchMode;
   lanActionCounts = { attack: 0, dash: 0 };
   $('#match-code').value = result.code;
@@ -3465,9 +3663,9 @@ function trackLanRoom(result) {
     const keys = state.keys;
     void lanRequest(`/${lanMatch.code}/input`, {
       input: {
-        x: Number(keys.has('arrowright')) - Number(keys.has('arrowleft')),
-        y: Number(keys.has('arrowdown')) - Number(keys.has('arrowup')),
-        running: keys.has('shiftright'),
+        x: Phaser.Math.Clamp(Number(keys.has('arrowright')) - Number(keys.has('arrowleft')) + state.touchAxis.x, -1, 1),
+        y: Phaser.Math.Clamp(Number(keys.has('arrowdown')) - Number(keys.has('arrowup')) + state.touchAxis.y, -1, 1),
+        running: keys.has('shiftright') || keys.has('run-touch'),
         attack: lanActionCounts.attack,
         dash: lanActionCounts.dash,
       },
@@ -3553,7 +3751,7 @@ function openMatchModal(mode) {
   $('#match-mode-label').textContent = mode;
   $('#match-code').value = '';
   $('#match-password').value = '';
-  $('#match-status').textContent = 'A pessoa anfitriã inicia o jogo neste computador e compartilha o endereço local. Ambos precisam estar na mesma rede Wi‑Fi.';
+  $('#match-status').textContent = 'Crie uma sala e compartilhe o código, a senha e o endereço do jogo. Funciona em hospedagem estática e em celular.';
   $('#match-modal').hidden = false;
   $('#match-code').focus();
 }
@@ -3567,9 +3765,14 @@ $('#match-create').addEventListener('click', async () => {
     return;
   }
   try {
-    const room = await lanRequest('', { name: gameSettings.playerName, mode: activeMatchMode, password });
+    let room;
+    try { room = await lanRequest('', { name: gameSettings.playerName, mode: activeMatchMode, password }); }
+    catch (error) {
+      if (!(error instanceof TypeError) && !error.message.includes('não está executando o serviço de salas')) throw error;
+      room = await createP2PRoom(password);
+    }
     trackLanRoom(room);
-    $('#match-status').textContent = `Sala ${room.code} criada. O outro jogador deve abrir o endereço local deste computador e digitar o código.`;
+    $('#match-status').textContent = `Sala ${room.code} criada. Compartilhe o endereço do jogo, o código e a senha.`;
     $('#match-modal').hidden = true;
     openVersusSelection();
   } catch (error) {
@@ -3588,7 +3791,12 @@ $('#match-join').addEventListener('click', async () => {
     return;
   }
   try {
-    const room = await lanRequest(`/${encodeURIComponent(code)}/join`, { name: gameSettings.playerName, password });
+    let room;
+    try { room = await lanRequest(`/${encodeURIComponent(code)}/join`, { name: gameSettings.playerName, password }); }
+    catch (error) {
+      if (!(error instanceof TypeError) && !error.message.includes('não está executando o serviço de salas')) throw error;
+      room = await joinP2PRoom(code, password);
+    }
     trackLanRoom(room);
     $('#match-modal').hidden = true;
     openVersusSelection();
