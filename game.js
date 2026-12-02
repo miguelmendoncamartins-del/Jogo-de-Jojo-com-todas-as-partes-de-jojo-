@@ -175,6 +175,7 @@ const state = {
   localPvp: false,
   networkMirror: false,
   versusOpponentIndex: 1,
+  versusVillain: null,
   fightActive: true,
   secretPhase: 0,
   secretRunPhase: null,
@@ -263,6 +264,7 @@ function hasAllUnlocked() {
 function isOverHeaven() { return state.mode === 'final' && state.secretPhase === 2 && state.jotaroAwakened && selectedCharacter().id === 'jotaro'; }
 function availableSkills() { return isOverHeaven() ? selectedCharacter().heavenSkills : selectedCharacter().skills; }
 function isUnlocked(skill, character = selectedCharacter()) {
+  if (state.mode === 'versus') return true;
   if (skill.tier === 'initial' || skill.tier === 'awakening') return skill.tier !== 'awakening' || (state.jotaroAwakened && character.id === 'jotaro' && state.mode === 'final' && state.secretPhase === 2);
   const campaign = getCampaignForCharacter(character.id);
   const progress = currentCampaignProgress(character.id);
@@ -953,7 +955,7 @@ function syncActorFromPhysics(actor) {
   actor.lastValidY = y;
 }
 
-function resetBattle(mode = state.mode, { localPvp = false, opponentIndex = 1, trainingEnemy = 'rohan', aiLevel = 3, trainingBehavior = 'balanced' } = {}) {
+function resetBattle(mode = state.mode, { localPvp = false, opponentIndex = 1, versusVillain = null, trainingEnemy = 'rohan', aiLevel = 3, trainingBehavior = 'balanced' } = {}) {
   dioHurtSfxCount = 0;
   state.battleEpoch += 1;
   state.paused = false;
@@ -964,6 +966,7 @@ function resetBattle(mode = state.mode, { localPvp = false, opponentIndex = 1, t
   state.localPvp = mode === 'versus' && localPvp;
   state.networkMirror = false;
   state.versusOpponentIndex = opponentIndex;
+  state.versusVillain = versusVillain;
   state.secretPhase = 0;
   state.secretRunPhase = null;
   state.secretCampaignId = null;
@@ -998,14 +1001,31 @@ function resetBattle(mode = state.mode, { localPvp = false, opponentIndex = 1, t
     state.arenaMode = mode;
     if (mode === 'versus' && !state.localPvp) {
       const opponent = characters[state.versusOpponentIndex] || characters[1];
+      const villain = state.versusVillain;
+      const campaign = villain && campaigns.find((entry) => entry.id === villain.campaignId);
+      const template = villain?.template;
+      const villainEnemy = villain && {
+        ...(template || {}), id: `versus-${villain.id}`, name: villain.name.toUpperCase(),
+        x: 660, y: 320, hp: Math.max(180, template?.hp || 300), maxHp: Math.max(180, template?.hp || 300),
+        energy: 100, maxEnergy: 100, color: template?.color || '#94a8cf', size: template?.size || 1.08,
+        pattern: template?.pattern || 'duelist', attackRange: template?.attackRange || 90,
+        attackDamage: template?.attackDamage || 10, attackInterval: template?.attackInterval || 1.25,
+        approachSpeed: template?.approachSpeed || 52, attackTimer: 0.8, attackWindup: 0,
+        attackTarget: null, attackAction: 'special', hitFlash: 0, isMoving: false,
+        facingX: -1, facingY: 0, stun: 0, slow: 0, marked: 0, invulnerable: 0,
+        power: villainPowerFor(villain.name, campaign),
+        spriteAsset: enemySpriteAsset({ ...(template || {}), name: villain.name, id: villain.id }, campaign),
+      };
       state.enemies = [{
-        id: opponent.id, name: opponent.name.toUpperCase(), x: 660, y: 320,
-        hp: 160, maxHp: 160, energy: 100, maxEnergy: 100, color: opponent.color,
-        size: 1, pattern: 'duelist', attackRange: 76, attackDamage: 8,
-        attackInterval: 1.45, approachSpeed: 52, attackTimer: 0.8,
-        attackWindup: 0, attackTarget: null, attackAction: 'special',
-        hitFlash: 0, isMoving: false, facingX: -1, facingY: 0,
-        stun: 0, slow: 0, marked: 0, invulnerable: 0, spriteAsset: opponent.spriteAsset,
+        ...(villainEnemy || {}),
+        id: villainEnemy?.id || opponent.id, name: villainEnemy?.name || opponent.name.toUpperCase(), x: 660, y: 320,
+        hp: villainEnemy?.hp || 160, maxHp: villainEnemy?.maxHp || 160, energy: 100, maxEnergy: 100, color: villainEnemy?.color || opponent.color,
+        size: villainEnemy?.size || 1, pattern: villainEnemy?.pattern || 'duelist', attackRange: villainEnemy?.attackRange || 76,
+        attackDamage: villainEnemy?.attackDamage || 8, attackInterval: villainEnemy?.attackInterval || 1.45,
+        approachSpeed: villainEnemy?.approachSpeed || 52, attackTimer: 0.8,
+        attackWindup: 0, attackTarget: null, attackAction: 'special', hitFlash: 0, isMoving: false,
+        facingX: -1, facingY: 0, stun: 0, slow: 0, marked: 0, invulnerable: 0,
+        spriteAsset: villainEnemy?.spriteAsset || opponent.spriteAsset,
       }];
       attachPhysicsBodies();
       $('#battle-message').textContent = `VERSUS CPU · ${opponent.name.toUpperCase()} está pronto para lutar.`;
@@ -1326,6 +1346,36 @@ function performPvpAttack(attacker, target) {
   else if (hit) checkBattleEnd();
 }
 
+function performNetworkPvpSkill(attacker, target, skillSlot, character) {
+  const skill = character?.skills?.[skillSlot];
+  if (!skill || !state.fightActive || !target || target.hp <= 0) return;
+  attacker.skillCooldowns ||= {};
+  if ((attacker.skillCooldowns[skill.id] || 0) > 0 || attacker.energy < skill.energy) return;
+  attacker.energy -= skill.energy;
+  attacker.skillCooldowns[skill.id] = skill.cooldown / 1000;
+  attacker.attackTimer = skill.duration;
+  attacker.attackAction = `skill-${skillSlot}`;
+  const hit = isActorInFacingRange(attacker, target, skill.range, -0.35);
+  if (hit) {
+    damageEnemy(target, skill.damage, skill.animation);
+    target.invulnerable = 0.48;
+    if (target === state.player) state.invulnerable = 0.48;
+  }
+  state.effects.push({ type: skill.animation, x: target.x, y: target.y, radius: Math.min(skill.range * 0.45, 90), time: 0.35, maxTime: 0.35 });
+  spawnBurst(attacker.x + attacker.facingX * 52, attacker.y + attacker.facingY * 38, character.color, skill.animation);
+  playCharacterSfx(character, skill);
+  if (hit && target === state.player && target.hp <= 0) playerDefeated();
+  else if (hit) checkBattleEnd();
+}
+
+function queueNetworkSkill(slot) {
+  if (lanMatch?.slot === 1) {
+    lanActionCounts.skills[slot] = (lanActionCounts.skills[slot] || 0) + 1;
+    return;
+  }
+  useSkill(slot);
+}
+
 function useSkill(slot) {
   if (state.paused) return;
   const skill = availableSkills()[slot];
@@ -1554,6 +1604,7 @@ function checkBattleEnd() {
     $('#battle-message').textContent = 'PLAYER 1 VENCEU A BATALHA!';
     $('#fight-title').textContent = 'VITÓRIA · PLAYER 1';
     showToast('PLAYER 1 venceu o duelo local.');
+    if (lanMatch) returnToOnlineRoomMenu();
     updateInterface(true);
     return;
   }
@@ -1613,9 +1664,10 @@ function checkBattleEnd() {
     }
     $('#battle-message').textContent = state.mode === 'training'
       ? 'Teste concluído. Os dados de combate podem ser repetidos no Estúdio.'
-      : state.localPvp ? 'Player 2 venceu a batalha.' : `A CPU de ${characters[state.versusOpponentIndex].name} foi derrotada.`;
+      : state.localPvp ? 'Player 2 venceu a batalha.' : `A CPU de ${state.versusVillain?.name || characters[state.versusOpponentIndex].name} foi derrotada.`;
     $('#fight-title').textContent = 'VITÓRIA';
     showToast(state.mode === 'versus' ? (state.localPvp ? 'Vitória registrada nas Crônicas.' : 'Vitória contra a CPU!') : 'Treino concluído.');
+    if (state.mode === 'versus' && !state.localPvp) returnToVersusSelectionAfterResult();
   } else if (state.storyStage) {
     const progress = currentCampaignProgress();
     const stage = state.storyStage;
@@ -1853,6 +1905,7 @@ function playerDefeated() {
     $('#fight-title').textContent = 'VITÓRIA · PLAYER 2';
     if (lanMatch?.slot === 0) recordLanRankedResult(1);
     showToast('PLAYER 2 venceu o duelo local.');
+    if (lanMatch) returnToOnlineRoomMenu();
     updateInterface(true);
     return;
   }
@@ -1870,6 +1923,11 @@ function playerDefeated() {
   const message = defeatMessages[selectedCharacter().id] || `${selectedCharacter().name} foi derrotado. O confronto recomeçará em instantes.`;
   showToast(message);
   $('#battle-message').textContent = message;
+  if (state.mode === 'versus' && !state.localPvp) {
+    returnToVersusSelectionAfterResult();
+    updateInterface(true);
+    return;
+  }
   if (state.mode === 'versus' && state.localPvp) {
     recordRohanMatch(rohanProfile, 'loss', 'versus', 'ROHAN');
     saveRohanProfile(rohanProfile);
@@ -2861,7 +2919,7 @@ function updateInterface(force = false) {
     $('#boss-label').textContent = state.localPvp
       ? `PLAYER 2 · ${characters[state.versusOpponentIndex].name.toUpperCase()}`
       : state.mode === 'versus'
-      ? `CPU · ${characters[state.versusOpponentIndex].name.toUpperCase()}`
+      ? `CPU · ${(state.versusVillain?.name || characters[state.versusOpponentIndex].name).toUpperCase()}`
       : state.mode === 'training'
       ? 'ROHAN KISHIBE · HEAVEN\'S DOOR'
       : state.mode === 'final'
@@ -2872,7 +2930,7 @@ function updateInterface(force = false) {
       : `CAMPANHA · PARTE ${campaign.part} · ${progress.phase.replaceAll('_', ' ')}`;
     if (state.mode === 'versus') $('#fight-title').textContent = state.localPvp
       ? `${selectedCharacter().short} VS ${characters[state.versusOpponentIndex].short}`
-      : `${selectedCharacter().short} VS CPU · ${characters[state.versusOpponentIndex].short}`;
+      : `${selectedCharacter().short} VS CPU · ${(state.versusVillain?.name || characters[state.versusOpponentIndex].short).toUpperCase()}`;
     else if (state.mode === 'training') $('#fight-title').textContent = 'Estúdio do Rohan';
     else if (state.mode === 'party') $('#fight-title').textContent = 'Party Game';
     else if (state.mode === 'beat-em-up') $('#fight-title').textContent = 'Beat em Up · Ondas';
@@ -3154,27 +3212,32 @@ function startTitleFlow() {
 
 function beginGameFromMenu() {
   gameStarted = true;
-  closeModesModal();
+  hideModesModal();
+}
+
+function hideModesModal() {
+  $('#modes-modal').hidden = true;
+  $('#modes-modal').style.display = 'none';
 }
 
 function closeModesModal() {
-  $('#modes-modal').hidden = true;
-  $('#modes-modal').style.display = 'none';
-  if (gameStarted) {
-    $('#pause-button')?.focus();
-  } else {
-    $('#title-screen').hidden = false;
-    $('#title-start').focus();
-  }
+  hideModesModal();
+  gameStarted = false;
+  $('#title-screen').hidden = false;
+  $('#title-start').focus();
 }
 
 function closeMatchModal() {
   $('#match-modal').hidden = true;
   choosingOnlineMode = false;
+  if (!$('#title-screen').hidden) return;
+  if (['RANQUEADA', 'VERSUS', 'TORNEIO'].includes(activeMatchMode)) renderMultiplayerModes();
+  else renderMainModes();
+  openModesModal();
 }
 
 let historySelectedCharacter = state.selected;
-const versusSelection = { activePlayer: 0, players: [0, 1] };
+const versusSelection = { activePlayer: 0, players: [0, 1], opponentVillain: null };
 
 function renderHistorySelection() {
   const character = characters[historySelectedCharacter];
@@ -3218,6 +3281,7 @@ function openHistorySelection() {
 }
 
 function openVersusSelection() {
+  versusSelection.opponentVillain = null;
   const unlockedIndices = characters.map((character, index) => hasCampaignAccess(character.id) ? index : -1).filter((index) => index >= 0);
   versusSelection.players = [unlockedIndices.includes(state.selected) ? state.selected : unlockedIndices[0], unlockedIndices.find((index) => index !== (unlockedIndices.includes(state.selected) ? state.selected : unlockedIndices[0])) || 0];
   if (!lanMatch) {
@@ -3235,11 +3299,39 @@ function openVersusSelection() {
   $('#versus-back').focus();
 }
 
+function getUnlockedVersusVillains() {
+  const unlocked = [];
+  const seen = new Set();
+  for (const campaign of campaigns) {
+    if (currentCampaignProgress(campaign.id).phase !== STORY_PHASES.CAMPAIGN_COMPLETE) continue;
+    const campaignEnemies = campaign.stages.flatMap((entry) => entry.enemies);
+    const protagonist = characters.find((character) => character.part === campaign.part);
+    const choices = [...campaignEnemies.map((template) => ({ name: template.name, template })),
+      ...(protagonist?.boss ? [{ name: protagonist.boss }] : []),
+      ...(campaign.secretBoss ? [{ name: campaign.secretBoss }] : [])];
+    for (const choice of choices) {
+      const key = normalizeVillainName(choice.name);
+      if (!key || seen.has(key)) continue;
+      seen.add(key);
+      const template = choice.template || campaignEnemies.find((enemy) => normalizeVillainName(enemy.name) === key) || campaign.stages.at(-1)?.enemies.at(-1);
+      const id = `${campaign.id}-${key}`;
+      const spriteAsset = enemySpriteAsset({ ...template, id, name: choice.name }, campaign);
+      unlocked.push({ id, name: choice.name, campaignId: campaign.id, part: campaign.part, template, spriteAsset });
+    }
+  }
+  if (rohanProfile.rohanUnlocked && !seen.has('rohankishibe')) {
+    const spriteAsset = resolveSpriteAsset('antagonist', 'Rohan Kishibe', 'Rohan');
+    unlocked.push({ id: 'rohan-kishibe', name: 'Rohan Kishibe', campaignId: 'josuke4', part: 4, template: null, spriteAsset });
+  }
+  return unlocked;
+}
+
 function renderVersusSelection() {
   const first = characters[versusSelection.players[0]];
   const second = characters[versusSelection.players[1]];
+  const cpuName = !lanMatch && versusSelection.opponentVillain?.name || second.name;
   $('#versus-name-one').textContent = first.name.toUpperCase();
-  $('#versus-name-two').textContent = lanMatch ? second.name.toUpperCase() : `CPU · ${second.name.toUpperCase()}`;
+  $('#versus-name-two').textContent = lanMatch ? second.name.toUpperCase() : `CPU · ${cpuName.toUpperCase()}`;
   $('#versus-label-two').textContent = lanMatch ? 'PLAYER 2' : 'CPU';
   $('#versus-controls-two').textContent = lanMatch ? '↑ ↓ ← → · ENTER ATAQUE · NUM 0 DASH · RSHIFT CORRER' : 'LUTA AUTOMATICAMENTE';
   $('#versus-player-one').classList.toggle('active', versusSelection.activePlayer === 0);
@@ -3248,18 +3340,24 @@ function renderVersusSelection() {
   const characterCards = characters.map((character, index) => {
     const portrait = character.portraitDataUrl || character.spriteAsset.url;
     const unlocked = hasCampaignAccess(character.id);
-    const selectedBy = versusSelection.players.flatMap((selection, player) => selection === index && (lanMatch || player === 0) ? [player + 1] : []);
+    const selectedBy = versusSelection.players.flatMap((selection, player) => !versusSelection.opponentVillain && selection === index && (lanMatch || player === 0) ? [player + 1] : []);
     return `<button type="button" class="versus-character${selectedBy.includes(1) ? ' p1-selected' : ''}${selectedBy.includes(2) ? ' p2-selected' : ''}${unlocked ? '' : ' locked'}" data-versus-character="${index}" style="--fighter-color:${character.color}" aria-label="${unlocked ? `Selecionar ${character.name}` : `${character.name} bloqueado`}" ${unlocked ? '' : 'disabled'}>
       <img src="${portrait}" alt=""><strong>${character.short}</strong><small>${unlocked ? `PARTE ${String(character.part).padStart(2, '0')}` : 'CAPÍTULO BLOQUEADO'}</small><i>${selectedBy.map((player) => `P${player}`).join(' + ')}</i>
     </button>`;
   }).join('');
-  const unlockedVillains = campaigns.filter((campaign) => currentCampaignProgress(campaign.id).phase === STORY_PHASES.CAMPAIGN_COMPLETE).map((campaign) => campaign.secretBoss);
-  if (rohanProfile.rohanUnlocked) unlockedVillains.push('Rohan Kishibe');
-  const villainCards = [...new Set(unlockedVillains)].map((name) => `<div class="versus-character villain-unlocked" style="--fighter-color:#94a8cf"><strong>VILÃO DESBLOQUEADO</strong><small>${name.toUpperCase()}</small></div>`).join('');
+  const villainCards = lanMatch ? '' : getUnlockedVersusVillains().map((villain) => {
+    const selected = versusSelection.opponentVillain?.id === villain.id;
+    const portrait = villain.spriteAsset?.url || '';
+    return `<button type="button" class="versus-character villain-unlocked${selected ? ' p2-selected' : ''}" data-versus-villain="${villain.id}" style="--fighter-color:#94a8cf" aria-label="${selected ? 'Adversário selecionado: ' : 'Selecionar vilão: '}${villain.name}">
+      ${portrait ? `<img src="${portrait}" alt="">` : ''}<strong>${selected ? 'CPU SELECIONADA' : 'VILÃO DESBLOQUEADO'}</strong><small>PARTE ${String(villain.part).padStart(2, '0')} · ${villain.name.toUpperCase()}</small>
+    </button>`;
+  }).join('');
   $('#versus-roster').innerHTML = characterCards + villainCards;
   $('#versus-hint').textContent = lanMatch
     ? `SALA ${lanMatch.code} · VOCÊ É PLAYER ${lanMatch.slot + 1}. Escolha seu personagem e aguarde o anfitrião.`
-    : `Escolha seu personagem. A CPU usará ${second.name}; a escolha muda junto com seu personagem.`;
+    : versusSelection.opponentVillain
+    ? `CPU: ${versusSelection.opponentVillain.name} · vilão liberado ao concluir a Parte ${versusSelection.opponentVillain.part}.`
+    : `Escolha seu personagem. A CPU usará ${second.name}; vilões de Partes concluídas também ficam disponíveis.`;
 }
 
 function startLocalVersus() {
@@ -3280,7 +3378,7 @@ function startLocalVersus() {
   $('#versus-select').hidden = true;
   $('#title-screen').hidden = true;
   beginGameFromMenu();
-  resetBattle('versus', { localPvp: Boolean(lanMatch), opponentIndex: versusSelection.players[1] });
+  resetBattle('versus', { localPvp: Boolean(lanMatch), opponentIndex: versusSelection.players[1], versusVillain: versusSelection.opponentVillain });
   updateInterface(true);
 }
 
@@ -3320,11 +3418,18 @@ $('#history-back').addEventListener('click', () => returnSelectionToModes('#hist
 $('#versus-player-one').addEventListener('click', () => { if (!lanMatch) { versusSelection.activePlayer = 0; renderVersusSelection(); } });
 $('#versus-player-two').addEventListener('click', () => { if (lanMatch) { versusSelection.activePlayer = 1; renderVersusSelection(); } });
 $('#versus-roster').addEventListener('click', (event) => {
+  const villainCard = event.target.closest('[data-versus-villain]');
+  if (villainCard && !lanMatch) {
+    versusSelection.opponentVillain = getUnlockedVersusVillains().find((villain) => villain.id === villainCard.dataset.versusVillain) || null;
+    renderVersusSelection();
+    return;
+  }
   const card = event.target.closest('[data-versus-character]');
   if (!card) return;
   const slot = lanMatch ? lanMatch.slot : 0;
   versusSelection.players[slot] = Number(card.dataset.versusCharacter);
   if (!lanMatch) {
+    versusSelection.opponentVillain = null;
     const available = characters.map((_, index) => index).filter((index) => index !== versusSelection.players[0] && hasCampaignAccess(characters[index].id));
     versusSelection.players[1] = available[0] ?? versusSelection.players[0];
     versusSelection.activePlayer = 0;
@@ -3354,7 +3459,8 @@ $('#modes-modal').addEventListener('pointerdown', (event) => {
 window.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape') return;
   if (!$('#settings-modal').hidden) { $('#settings-modal').hidden = true; return; }
-  if (!$('#match-modal').hidden) { $('#match-modal').hidden = true; return; }
+  if (!$('#match-modal').hidden) { closeMatchModal(); return; }
+  if (!$('#training-modal').hidden) { closeTrainingModal(); return; }
   if (!$('#pause-modal').hidden) { closePauseModal(); return; }
   if (gameStarted && $('#modes-modal').hidden && $('#history-select').hidden && $('#versus-select').hidden) { openPauseModal(); return; }
   if (!$('#history-select').hidden) returnSelectionToModes('#history-select');
@@ -3418,6 +3524,36 @@ let p2pConnection = null;
 let p2pRequestId = 0;
 let peerLibraryPromise = null;
 const p2pPendingRequests = new Map();
+
+function returnToVersusSelectionAfterResult() {
+  const battleEpoch = state.battleEpoch;
+  window.setTimeout(() => {
+    if (lanMatch || state.mode !== 'versus' || state.battleEpoch !== battleEpoch) return;
+    $('#versus-select').hidden = false;
+    openVersusSelection();
+  }, 1200);
+}
+
+function returnToOnlineRoomMenu() {
+  if (!lanMatch || lanMatch.returning) return;
+  lanMatch.returning = true;
+  const roomMode = lanMatch.room?.mode || activeMatchMode;
+  window.setTimeout(() => {
+    if (!lanMatch?.returning) return;
+    if (lanPollTimer) clearInterval(lanPollTimer);
+    if (lanInputTimer) clearInterval(lanInputTimer);
+    if (lanSnapshotTimer) clearInterval(lanSnapshotTimer);
+    if (lanMatch.p2p) closeP2PSession();
+    lanMatch = null;
+    activeMatchMode = roomMode;
+    state.localPvp = false;
+    document.body.classList.remove('local-pvp', 'network-pvp');
+    $('#versus-select').hidden = true;
+    $('#modes-modal').hidden = true;
+    openMatchModal(roomMode);
+    $('#match-status').textContent = 'Partida encerrada. Crie uma nova sala ou entre em outra para jogar novamente.';
+  }, 1500);
+}
 
 function makeRoomCode() {
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -3741,12 +3877,14 @@ function applyLanSnapshot(snapshot) {
       $('#battle-message').textContent = `${winnerLabel} VENCEU A BATALHA!`;
       $('#fight-title').textContent = playerWon ? 'VITÓRIA · VOCÊ' : 'DERROTA';
       recordLanRankedResult(winnerSlot);
+      returnToOnlineRoomMenu();
     }
   }
   updateInterface();
 }
 
 function openMatchModal(mode) {
+  $('#modes-modal').hidden = true;
   activeMatchMode = mode;
   $('#match-mode-label').textContent = mode;
   $('#match-code').value = '';
@@ -3808,6 +3946,8 @@ $('#match-join').addEventListener('click', async () => {
 const MAIN_MODE_IDS = ['story', 'versus', 'multiplayer', 'training', 'chronicles'];
 
 function renderMainModes() {
+  $('#modes-title').textContent = 'SELECIONE SEU DESTINO';
+  $('#modes-close').hidden = false;
   $('#modes-grid').innerHTML = ROHAN_MODES.filter((mode) => MAIN_MODE_IDS.includes(mode.id)).map((mode) =>
     `<button class="mode-card" type="button" data-rohan-mode="${mode.id}">
       <strong>${mode.title}</strong>
@@ -3818,6 +3958,8 @@ function renderMainModes() {
 }
 
 function renderMultiplayerModes() {
+  $('#modes-title').textContent = 'MODO MULTIPLAYER';
+  $('#modes-close').hidden = true;
   $('#modes-grid').innerHTML = `
     <button class="mode-card" type="button" data-rohan-mode="ranked"><strong>Rankeada</strong><p>Duelo online com pontuação registrada no perfil.</p><span class="mode-status">REDE</span></button>
     <button class="mode-card" type="button" data-rohan-mode="multiplayer-versus"><strong>Versus</strong><p>Desafie outra pessoa por código e senha da sala.</p><span class="mode-status">REDE</span></button>
@@ -3849,6 +3991,7 @@ $('#modes-grid').addEventListener('click', (event) => {
     choosingOnlineMode = true;
     openMatchModal('TORNEIO');
   } else if (mode === 'training') {
+    $('#modes-modal').hidden = true;
     $('#training-enemy').innerHTML = '<option value="rohan">Rohan Kishibe</option>' + characters.map((character) => `<option value="${character.id}">${character.name}</option>`).join('');
     $('#training-modal').hidden = false;
     $('#training-ai').value = '3';
@@ -3883,8 +4026,12 @@ $('#modes-grid').addEventListener('click', (event) => {
 });
 
 $('#training-ai').addEventListener('input', () => { $('#training-ai-value').textContent = $('#training-ai').value; });
-$('#training-close').addEventListener('click', () => { $('#training-modal').hidden = true; });
-$('#training-modal').addEventListener('pointerdown', (event) => { if (event.target === event.currentTarget) $('#training-modal').hidden = true; });
+function closeTrainingModal() {
+  $('#training-modal').hidden = true;
+  openModesModal();
+}
+$('#training-close').addEventListener('click', closeTrainingModal);
+$('#training-modal').addEventListener('pointerdown', (event) => { if (event.target === event.currentTarget) closeTrainingModal(); });
 $('#training-start').addEventListener('click', () => {
   const enemy = $('#training-enemy').value;
   const behavior = $('#training-behavior').value;
