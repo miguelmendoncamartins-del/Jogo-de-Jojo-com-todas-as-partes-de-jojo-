@@ -1355,7 +1355,8 @@ function performNetworkPvpSkill(attacker, target, skillSlot, character) {
   attacker.skillCooldowns[skill.id] = skill.cooldown / 1000;
   attacker.attackTimer = skill.duration;
   attacker.attackAction = `skill-${skillSlot}`;
-  const hit = isActorInFacingRange(attacker, target, skill.range, -0.35);
+  const targetIsInvulnerable = target === state.player ? state.invulnerable > 0 : target.invulnerable > 0;
+  const hit = !targetIsInvulnerable && isActorInFacingRange(attacker, target, skill.range, -0.35);
   if (hit) {
     damageEnemy(target, skill.damage, skill.animation);
     target.invulnerable = 0.48;
@@ -1794,6 +1795,7 @@ function update(dt, timestamp) {
           enemy.hitFlash = Math.max(0, enemy.hitFlash - dt);
           enemy.invulnerable = Math.max(0, enemy.invulnerable - dt);
           enemy.attackTimer = Math.max(0, enemy.attackTimer - dt);
+          if (enemy.skillCooldowns) Object.keys(enemy.skillCooldowns).forEach((id) => { enemy.skillCooldowns[id] = Math.max(0, enemy.skillCooldowns[id] - dt); });
           const moveX = Number(state.keys.has('arrowright')) - Number(state.keys.has('arrowleft'));
           const moveY = Number(state.keys.has('arrowdown')) - Number(state.keys.has('arrowup'));
           const runningRequested = state.keys.has('shiftright');
@@ -3029,6 +3031,7 @@ function handleKeyDown(event) {
     if (!event.repeat && isP2Attack) performPvpAttack(state.enemies.find((enemy) => enemy.playerTwo), state.player);
     if (!event.repeat && key === 'q') startDash(state.player);
     if (!event.repeat && isP2Dash) startDash(state.enemies.find((enemy) => enemy.playerTwo), true);
+    if (!event.repeat && /^[1-4]$/.test(key)) queueNetworkSkill(Number(key) - 1);
     return;
   }
   if (!event.repeat && (key === 'j' || key === ' ')) performBasicAttack();
@@ -3108,7 +3111,7 @@ window.addEventListener('blur', () => {
 });
 $('#power-row').addEventListener('click', (event) => {
   const button = event.target.closest('[data-slot]');
-  if (button && !button.disabled) useSkill(Number(button.dataset.slot));
+  if (button && !button.disabled) queueNetworkSkill(Number(button.dataset.slot));
 });
 $('#attack-button').addEventListener('click', () => {
   $('#game').focus({ preventScroll: true });
@@ -3186,6 +3189,7 @@ function renderRohanChronicles() {
       <div>TAXA DE VITÓRIA<b>${getRohanWinRate(rohanProfile)}%</b></div>
     </div>
     <div class="chronicle-history">${history}</div>
+    <button class="selection-back chronicles-back" id="chronicles-back" type="button">VOLTAR AOS MODOS</button>
   `;
 }
 
@@ -3194,11 +3198,13 @@ function openModesModal() {
   releaseJoystick();
   const modal = $('#modes-modal');
   choosingOnlineMode = false;
+  if ($('#modes-grid').hidden) renderMainModes();
   modal.hidden = false;
   modal.style.display = 'grid';
   renderRohanChronicles();
   $('#rohan-chronicles').hidden = true;
-  $('#modes-close').focus();
+  if ($('#modes-close').hidden) $('#modes-grid').querySelector('[data-rohan-mode]')?.focus();
+  else $('#modes-close').focus();
 }
 
 let gameStarted = false;
@@ -3517,8 +3523,8 @@ let lanPollTimer = null;
 let choosingOnlineMode = false;
 let lanInputTimer = null;
 let lanSnapshotTimer = null;
-let lanRemoteActions = { attack: 0, dash: 0 };
-let lanActionCounts = { attack: 0, dash: 0 };
+let lanRemoteActions = { attack: 0, dash: 0, skills: [0, 0, 0, 0] };
+let lanActionCounts = { attack: 0, dash: 0, skills: [0, 0, 0, 0] };
 let p2pPeer = null;
 let p2pConnection = null;
 let p2pRequestId = 0;
@@ -3650,6 +3656,7 @@ function handleP2PRoomRequest(slot, path, body = {}) {
       running: Boolean(body.input?.running),
       attack: Math.max(room.inputs[slot].attack, Number(body.input?.attack) || 0),
       dash: Math.max(room.inputs[slot].dash, Number(body.input?.dash) || 0),
+      skills: Array.from({ length: 4 }, (_, index) => Math.max(room.inputs[slot].skills?.[index] || 0, Number(body.input?.skills?.[index]) || 0)),
     };
     return { ok: true };
   }
@@ -3679,7 +3686,7 @@ async function createP2PRoom(password) {
   }
   lanMatch = {
     code, token: 'peer-host', slot: 0, rankedResultRecorded: false, p2p: true,
-    room: { code, mode: activeMatchMode, players: [{ name: gameSettings.playerName, character: null }], inputs: [{ x: 0, y: 0, running: false, attack: 0, dash: 0 }, { x: 0, y: 0, running: false, attack: 0, dash: 0 }], snapshot: null, started: false },
+    room: { code, mode: activeMatchMode, players: [{ name: gameSettings.playerName, character: null }], inputs: [{ x: 0, y: 0, running: false, attack: 0, dash: 0, skills: [0, 0, 0, 0] }, { x: 0, y: 0, running: false, attack: 0, dash: 0, skills: [0, 0, 0, 0] }], snapshot: null, started: false },
   };
   roomPeer.on('connection', (connection) => {
     if (lanMatch.room.players.length >= 2) { connection.on('open', () => connection.close()); return; }
@@ -3739,7 +3746,7 @@ function launchLanBattle() {
   gameStarted = true;
   resetBattle('versus', { localPvp: true, opponentIndex: lanMatch.slot === 0 ? second : first });
   state.networkMirror = lanMatch.slot === 1;
-  lanRemoteActions = { attack: 0, dash: 0 };
+  lanRemoteActions = { attack: 0, dash: 0, skills: [0, 0, 0, 0] };
   if (lanSnapshotTimer) clearInterval(lanSnapshotTimer);
   if (lanMatch.slot === 0) lanSnapshotTimer = setInterval(() => {
     if (state.mode !== 'versus' || !state.localPvp) return;
@@ -3790,7 +3797,7 @@ async function lanRequest(path, body, token) {
 function trackLanRoom(result) {
   lanMatch = { code: result.code, token: result.token, slot: result.slot, room: result.room, rankedResultRecorded: false, p2p: Boolean(result.p2p) };
   activeMatchMode = result.room?.mode || activeMatchMode;
-  lanActionCounts = { attack: 0, dash: 0 };
+  lanActionCounts = { attack: 0, dash: 0, skills: [0, 0, 0, 0] };
   $('#match-code').value = result.code;
   if (lanPollTimer) clearInterval(lanPollTimer);
   if (lanInputTimer) clearInterval(lanInputTimer);
@@ -3804,6 +3811,7 @@ function trackLanRoom(result) {
         running: keys.has('shiftright') || keys.has('run-touch'),
         attack: lanActionCounts.attack,
         dash: lanActionCounts.dash,
+        skills: lanActionCounts.skills,
       },
     }, lanMatch.token).catch(() => {});
   }, 50);
@@ -3830,6 +3838,12 @@ function trackLanRoom(result) {
             lanRemoteActions.dash = remote.dash;
             startDash(state.enemies.find((enemy) => enemy.playerTwo), true);
           }
+          const remoteCharacter = characters.find((character) => character.id === lanMatch.room.players?.[1]?.character);
+          (remote.skills || []).forEach((count, slot) => {
+            if (count <= (lanRemoteActions.skills[slot] || 0)) return;
+            lanRemoteActions.skills[slot] = count;
+            performNetworkPvpSkill(state.enemies.find((enemy) => enemy.playerTwo), state.player, slot, remoteCharacter);
+          });
         }
       } else if (lanMatch.slot === 1 && lanMatch.room.snapshot && state.networkMirror) {
         applyLanSnapshot(lanMatch.room.snapshot);
@@ -3948,6 +3962,8 @@ const MAIN_MODE_IDS = ['story', 'versus', 'multiplayer', 'training', 'chronicles
 function renderMainModes() {
   $('#modes-title').textContent = 'SELECIONE SEU DESTINO';
   $('#modes-close').hidden = false;
+  $('#modes-grid').hidden = false;
+  $('.menu-intro').hidden = false;
   $('#modes-grid').innerHTML = ROHAN_MODES.filter((mode) => MAIN_MODE_IDS.includes(mode.id)).map((mode) =>
     `<button class="mode-card" type="button" data-rohan-mode="${mode.id}">
       <strong>${mode.title}</strong>
@@ -3960,6 +3976,8 @@ function renderMainModes() {
 function renderMultiplayerModes() {
   $('#modes-title').textContent = 'MODO MULTIPLAYER';
   $('#modes-close').hidden = true;
+  $('#modes-grid').hidden = false;
+  $('.menu-intro').hidden = false;
   $('#modes-grid').innerHTML = `
     <button class="mode-card" type="button" data-rohan-mode="ranked"><strong>Rankeada</strong><p>Duelo online com pontuação registrada no perfil.</p><span class="mode-status">REDE</span></button>
     <button class="mode-card" type="button" data-rohan-mode="multiplayer-versus"><strong>Versus</strong><p>Desafie outra pessoa por código e senha da sala.</p><span class="mode-status">REDE</span></button>
@@ -4000,7 +4018,13 @@ $('#modes-grid').addEventListener('click', (event) => {
     renderRohanChronicles();
     const panel = $('#rohan-chronicles');
     panel.hidden = !panel.hidden;
-    if (!panel.hidden) panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (!panel.hidden) {
+      $('#modes-title').textContent = 'CRÔNICAS DO ROHAN';
+      $('#modes-close').hidden = true;
+      $('#modes-grid').hidden = true;
+      $('.menu-intro').hidden = true;
+      panel.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
   } else if (mode === 'party') {
     beginGameFromMenu();
     resetBattle('party');
@@ -4023,6 +4047,12 @@ $('#modes-grid').addEventListener('click', (event) => {
   } else {
     showToast('Este modo está preparado para integração futura e não usa dados fictícios online.');
   }
+});
+
+$('#rohan-chronicles').addEventListener('click', (event) => {
+  if (!event.target.closest('#chronicles-back')) return;
+  $('#rohan-chronicles').hidden = true;
+  renderMainModes();
 });
 
 $('#training-ai').addEventListener('input', () => { $('#training-ai-value').textContent = $('#training-ai').value; });

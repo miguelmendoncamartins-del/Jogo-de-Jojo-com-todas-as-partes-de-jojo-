@@ -48,7 +48,7 @@ function localLanRooms() {
             let code;
             do { code = Array.from({ length: 6 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join(''); } while (lanRooms.has(code));
             const token = crypto.randomUUID();
-            const room = { code, passwordHash: hashPassword(password), mode: String(body.mode || 'VERSUS').slice(0, 24), players: [{ token, name: String(body.name || 'Jogador 1').slice(0, 24), character: null }], inputs: [{ x: 0, y: 0, running: false, attack: 0, dash: 0 }, { x: 0, y: 0, running: false, attack: 0, dash: 0 }], snapshot: null, started: false, updatedAt: Date.now() };
+            const room = { code, passwordHash: hashPassword(password), mode: String(body.mode || 'VERSUS').slice(0, 24), players: [{ token, name: String(body.name || 'Jogador 1').slice(0, 24), character: null }], inputs: [{ x: 0, y: 0, running: false, attack: 0, dash: 0, skills: [0, 0, 0, 0] }, { x: 0, y: 0, running: false, attack: 0, dash: 0, skills: [0, 0, 0, 0] }], snapshot: null, started: false, updatedAt: Date.now() };
             lanRooms.set(code, room);
             return respond(201, { code, token, slot: 0, room: { code, mode: room.mode, players: room.players.map(({ name, character }) => ({ name, character })), started: false } });
           }
@@ -97,6 +97,7 @@ function localLanRooms() {
               running: Boolean(body.input?.running),
               attack: Math.max(room.inputs[slot].attack, Number(body.input?.attack) || 0),
               dash: Math.max(room.inputs[slot].dash, Number(body.input?.dash) || 0),
+              skills: Array.from({ length: 4 }, (_, index) => Math.max(room.inputs[slot].skills?.[index] || 0, Number(body.input?.skills?.[index]) || 0)),
             };
             room.updatedAt = Date.now();
             return respond(200, { ok: true });

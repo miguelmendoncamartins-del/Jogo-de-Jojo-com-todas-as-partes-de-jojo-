@@ -219,6 +219,7 @@ h1 { margin: 5px 0 0; font: 700 27px/.95 'Barlow Condensed', sans-serif; }
 .versus-character.locked { opacity: .38; filter: grayscale(.7); cursor: not-allowed; }
 .versus-character.villain-unlocked { display: flex; min-height: 64px; flex-direction: column; justify-content: center; border-color: #94a8cf; background: #20283ad9; }
 .local-pvp .arena-powers { display: none; }
+.network-pvp .arena-powers { display: grid; }
 .chronicle-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
 .chronicle-grid div { border-left: 3px solid #f1d17c; padding-left: 8px; }
 .chronicle-grid b { display: block; margin-top: 3px; font-size: 20px; }
@@ -415,6 +416,7 @@ h1 { margin: 5px 0 0; font: 700 27px/.95 'Barlow Condensed', sans-serif; }
 @media (pointer: coarse), (max-width: 760px) {
   .canvas-hint { display: none; }
   .attack-button { display: block; }
+  .network-pvp .arena-powers { bottom: 98px; }
   .interact-button:not([hidden]) {
     position: absolute;
     top: 8px;
