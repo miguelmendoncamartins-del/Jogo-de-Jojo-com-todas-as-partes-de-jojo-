@@ -8,9 +8,11 @@ import {
   saveRohanProfile,
 } from './rohan-modes.js';
 
-test('catálogo dos modos possui os 14 modos solicitados', () => {
-  assert.equal(ROHAN_MODES.length, 14);
-  assert.equal(new Set(ROHAN_MODES.map((mode) => mode.id)).size, 14);
+test('catálogo dos modos troca Arcade por Multiplayer', () => {
+  assert.equal(ROHAN_MODES.length, 13);
+  assert.equal(new Set(ROHAN_MODES.map((mode) => mode.id)).size, 13);
+  assert.ok(!ROHAN_MODES.find((mode) => mode.id === 'arcade'));
+  assert.ok(ROHAN_MODES.find((mode) => mode.id === 'multiplayer'));
   assert.ok(ROHAN_MODES.find((mode) => mode.id === 'training'));
   assert.ok(ROHAN_MODES.find((mode) => mode.id === 'chronicles'));
 });

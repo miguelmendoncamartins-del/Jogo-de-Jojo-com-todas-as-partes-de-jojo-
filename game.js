@@ -3126,8 +3126,7 @@ let gameStarted = false;
 function startTitleFlow() {
   const title = $('#title-screen');
   if (title) title.hidden = true;
-  gameStarted = true;
-  openHistorySelection();
+  openModesModal();
   void requestGameFullscreen();
 }
 
@@ -3250,7 +3249,8 @@ function startLocalVersus() {
   }
   state.selected = versusSelection.players[0];
   $('#versus-select').hidden = true;
-  gameStarted = true;
+  $('#title-screen').hidden = true;
+  beginGameFromMenu();
   resetBattle('versus', { localPvp: true, opponentIndex: versusSelection.players[1] });
   updateInterface(true);
 }
@@ -3282,7 +3282,8 @@ $('#history-start').addEventListener('click', () => {
   if (!hasCampaignAccess(character.id)) return;
   state.selected = historySelectedCharacter;
   $('#history-select').hidden = true;
-  gameStarted = true;
+  $('#title-screen').hidden = true;
+  beginGameFromMenu();
   resetBattle('campaign');
 });
 $('#history-back').addEventListener('click', () => returnSelectionToModes('#history-select'));
@@ -3550,7 +3551,7 @@ $('#match-join').addEventListener('click', async () => {
   }
 });
 
-$('#modes-grid').innerHTML = ROHAN_MODES.filter((mode) => ['story', 'versus', 'arcade', 'online', 'training', 'chronicles'].includes(mode.id)).map((mode) =>
+$('#modes-grid').innerHTML = ROHAN_MODES.filter((mode) => ['story', 'versus', 'multiplayer', 'training', 'chronicles'].includes(mode.id)).map((mode) =>
   `<button class="mode-card" type="button" data-rohan-mode="${mode.id}">
     <strong>${mode.title}</strong>
     <p>${mode.description}</p>
@@ -3566,9 +3567,10 @@ $('#modes-grid').addEventListener('click', (event) => {
     choosingOnlineMode = false;
     openHistorySelection();
   } else if (mode === 'versus') {
-    if (choosingOnlineMode) {
-      openMatchModal('VERSUS');
-    } else openVersusSelection();
+    openVersusSelection();
+  } else if (mode === 'multiplayer') {
+    choosingOnlineMode = true;
+    openMatchModal('VERSUS');
   } else if (mode === 'training') {
     $('#training-enemy').innerHTML = '<option value="rohan">Rohan Kishibe</option>' + characters.map((character) => `<option value="${character.id}">${character.name}</option>`).join('');
     $('#training-modal').hidden = false;
@@ -3598,19 +3600,8 @@ $('#modes-grid').addEventListener('click', (event) => {
   } else if (mode === 'race') {
     beginGameFromMenu();
     resetBattle('race');
-  } else if (mode === 'arcade') {
-    $('#modes-grid').innerHTML = ['party', 'beat-em-up', 'training', 'stealth', 'tower-defense', 'race'].map((id) => {
-      const submode = ROHAN_MODES.find((entry) => entry.id === id);
-      return `<button class="mode-card" type="button" data-rohan-mode="${submode.id}"><strong>${submode.title}</strong><p>${submode.description}</p><span class="mode-status">ARCADE</span></button>`;
-    }).join('') + '<button class="mode-card" type="button" data-rohan-mode="back"><strong>VOLTAR</strong><p>Retornar aos modos principais.</p><span class="mode-status">MENU</span></button>';
-  } else if (mode === 'online') {
-    choosingOnlineMode = true;
-    $('#modes-grid').innerHTML = ['versus'].map((id) => {
-      const submode = ROHAN_MODES.find((entry) => entry.id === id);
-      return `<button class="mode-card" type="button" data-rohan-mode="${submode.id}"><strong>${submode.title}</strong><p>${submode.description}</p><span class="mode-status">${submode.status}</span></button>`;
-    }).join('') + '<button class="mode-card" type="button" data-rohan-mode="back"><strong>VOLTAR</strong><p>Retornar aos modos principais.</p><span class="mode-status">MENU</span></button>';
   } else if (mode === 'back') {
-    $('#modes-grid').innerHTML = ROHAN_MODES.filter((entry) => ['story', 'versus', 'arcade', 'online', 'training', 'chronicles'].includes(entry.id)).map((entry) => `<button class="mode-card" type="button" data-rohan-mode="${entry.id}"><strong>${entry.title}</strong><p>${entry.description}</p><span class="mode-status">${entry.status}</span></button>`).join('');
+    $('#modes-grid').innerHTML = ROHAN_MODES.filter((entry) => ['story', 'versus', 'multiplayer', 'training', 'chronicles'].includes(entry.id)).map((entry) => `<button class="mode-card" type="button" data-rohan-mode="${entry.id}"><strong>${entry.title}</strong><p>${entry.description}</p><span class="mode-status">${entry.status}</span></button>`).join('');
   } else if (mode === 'challenges') {
     openMatchModal('DESAFIOS');
   } else {

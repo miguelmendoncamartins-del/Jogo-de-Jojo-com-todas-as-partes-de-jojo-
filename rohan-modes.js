@@ -2,9 +2,8 @@ const STORAGE_KEY = 'eternal-destiny-rohan-modes-v1';
 
 export const ROHAN_MODES = Object.freeze([
   { id: 'story', title: 'Modo História', description: 'Campanhas das nove partes e progressão original.', status: 'Disponível' },
-  { id: 'arcade', title: 'Modo Arcade', description: 'Desafios rápidos e modos locais.', status: 'Menu local' },
   { id: 'versus', title: 'Modo Versus', description: 'Confronto local com lutadores desbloqueados pelas campanhas.', status: 'Disponível' },
-  { id: 'online', title: 'Modo Online', description: 'Versus, ranqueadas e torneios por sala com código.', status: 'Servidor necessário' },
+  { id: 'multiplayer', title: 'Modo Multiplayer', description: 'Jogue versus com outra pessoa em uma sala protegida por código e senha.', status: 'Rede local' },
   { id: 'ranked', title: 'Modo Ranqueado', description: 'Pontuação local preparada para pareamento competitivo.', status: 'Local' },
   { id: 'tournament', title: 'Modo Torneio', description: 'Chave eliminatória local com até 16 participantes.', status: 'Local' },
   { id: 'party', title: 'Party Game', description: 'Desafios rápidos de reação e observação.', status: 'Disponível' },
