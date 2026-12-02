@@ -30,10 +30,7 @@ function passwordsMatch(actual, expected) {
 }
 
 function localLanRooms() {
-  return {
-    name: 'local-lan-rooms',
-    configureServer(server) {
-      server.middlewares.use(async (req, res, next) => {
+  const roomMiddleware = async (req, res, next) => {
         const url = new URL(req.url || '/', 'http://localhost');
         if (!url.pathname.startsWith('/__lan/rooms')) return next();
         const respond = (status, data) => {
@@ -119,7 +116,14 @@ function localLanRooms() {
         } catch (error) {
           return respond(400, { error: error.message || 'Erro ao processar a sala.' });
         }
-      });
+      };
+  return {
+    name: 'local-lan-rooms',
+    configureServer(server) {
+      server.middlewares.use(roomMiddleware);
+    },
+    configurePreviewServer(server) {
+      server.middlewares.use(roomMiddleware);
     },
   };
 }

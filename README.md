@@ -29,11 +29,11 @@ O workflow `.github/workflows/deploy.yml` executa `actions/configure-pages`, rod
 - No Versus local, escolha um personagem para cada jogador: P1 usa `WASD`, `J`, `Q` e `Shift`; P2 usa as setas, `Enter`, `Numpad 0` (ou `Ctrl` direito) e `Shift` direito.
 - Em telas sensíveis ao toque, o joystick controla o movimento; **CORRER** e **DASH** ficam ao lado dele.
 
-### Salas na rede local
+### Salas multiplayer
 
-O modo de salas usa o servidor de desenvolvimento do Vite, sem Supabase. Inicie o jogo no computador anfitrião com `npm install` e `npm run dev`. Os dois computadores precisam estar conectados à mesma rede Wi‑Fi. No segundo computador, abra no navegador o endereço de rede mostrado pelo Vite (use o endereço IPv4 do anfitrião com a porta `5173`, por exemplo `http://192.168.1.20:5173`), escolha **Modo Online → Modo Versus** e digite o código da sala. O anfitrião cria a sala e compartilha o código.
+O serviço de salas incluído neste repositório roda no servidor Node/Vite, em memória. Para jogar na mesma rede Wi‑Fi, inicie no computador anfitrião com `npm install` e `npm run dev`. No outro computador, abra o endereço de rede mostrado pelo Vite (por exemplo `http://192.168.1.20:5173`), entre no mesmo modo multiplayer e use o código e a senha da sala. `npm run preview` também executa o serviço para conferir localmente a versão de produção.
 
-As salas e as escolhas ficam na memória do servidor e desaparecem quando ele é reiniciado. Por enquanto, criação/entrada de sala e seleção compartilhada dos protagonistas estão implementadas; o combate ainda não sincroniza movimentos, golpes ou vida entre os computadores.
+O GitHub Pages hospeda somente arquivos estáticos e não executa esse serviço. Portanto, as salas não podem ser criadas no endereço publicado pelo Pages; para jogar pela internet, é necessário hospedar a aplicação e a API de salas em um servidor Node acessível aos dois jogadores. As salas ficam na memória e desaparecem quando o servidor reinicia.
 
 ### Progressão
 

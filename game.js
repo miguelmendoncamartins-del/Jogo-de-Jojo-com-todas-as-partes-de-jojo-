@@ -3447,7 +3447,7 @@ async function lanRequest(path, body, token) {
   let result;
   try { result = JSON.parse(responseText); }
   catch {
-    throw new Error('O serviço de salas online não está disponível nesta hospedagem. Digite o código/senha de uma sala ativa ou inicie o jogo pelo servidor local.');
+    throw new Error(`Este endereço (${window.location.host}) não está executando o serviço de salas. Hospedagens estáticas, como GitHub Pages, não criam salas. Para jogar na mesma rede, inicie com “npm run dev” e compartilhe o endereço de rede do anfitrião.`);
   }
   if (!response.ok) throw new Error(result.error || 'Erro no servidor local.');
   return result;
