@@ -3,7 +3,6 @@ import { campaigns, getCampaignForCharacter } from './campaigns.js';
 import { allySprite, characterSprite, loadSpriteImages, resolveSpriteAsset, resolveSpriteAction, spriteAnimationFrame } from './sprite-assets.js';
 import {
   ROHAN_MODES,
-  getRohanWinRate,
   loadRohanProfile,
   recordRohanMatch,
   saveRohanProfile,
@@ -3180,13 +3179,17 @@ function renderRohanChronicles() {
   const history = rohanProfile.history.slice(0, 6).map((entry) =>
     `<div>${entry.at.slice(0, 10)} · ${entry.mode.toUpperCase()} · ${entry.opponent} · <strong>${entry.result}</strong></div>`
   ).join('') || '<div>Nenhuma partida registrada nesta temporada.</div>';
+  const rankedWinRate = rohanProfile.rankedMatches
+    ? Math.round((rohanProfile.rankedWins / rohanProfile.rankedMatches) * 100)
+    : 0;
   $('#rohan-chronicles').innerHTML = `
-    <strong>CRÔNICAS DO ROHAN · ${rohanProfile.season}</strong>
+    <strong>CRÔNICAS DO ROHAN · ${rohanProfile.season} · RANQUEADA</strong>
     <div class="chronicle-grid">
-      <div>PONTUAÇÃO<b>${rohanProfile.score}</b></div>
-      <div>VITÓRIAS<b>${rohanProfile.wins}</b></div>
-      <div>DERROTAS<b>${rohanProfile.losses}</b></div>
-      <div>TAXA DE VITÓRIA<b>${getRohanWinRate(rohanProfile)}%</b></div>
+      <div>PARTIDAS<b>${rohanProfile.rankedMatches}</b></div>
+      <div>PONTOS<b>${rohanProfile.rankedScore}</b></div>
+      <div>VITÓRIAS<b>${rohanProfile.rankedWins}</b></div>
+      <div>DERROTAS<b>${rohanProfile.rankedLosses}</b></div>
+      <div>APROVEITAMENTO<b>${rankedWinRate}%</b></div>
     </div>
     <div class="chronicle-history">${history}</div>
     <button class="selection-back chronicles-back" id="chronicles-back" type="button">VOLTAR AOS MODOS</button>
@@ -3289,7 +3292,21 @@ function openHistorySelection() {
 function openVersusSelection() {
   versusSelection.opponentVillain = null;
   const unlockedIndices = characters.map((character, index) => hasCampaignAccess(character.id) ? index : -1).filter((index) => index >= 0);
-  versusSelection.players = [unlockedIndices.includes(state.selected) ? state.selected : unlockedIndices[0], unlockedIndices.find((index) => index !== (unlockedIndices.includes(state.selected) ? state.selected : unlockedIndices[0])) || 0];
+  const localSelection = unlockedIndices.includes(state.selected) ? state.selected : unlockedIndices[0];
+  versusSelection.players = lanMatch?.room?.mode === 'TORNEIO'
+    ? Array.from({ length: lanMatch.room.players.length }, (_, slot) => {
+      const index = characters.findIndex((character) => character.id === lanMatch.room.players[slot]?.character);
+      return index >= 0 ? index : localSelection;
+    })
+    : [localSelection, unlockedIndices.find((index) => index !== localSelection) ?? 0];
+  if (lanMatch?.room?.mode === 'TORNEIO') {
+    versusSelection.players.length = Math.max(8, versusSelection.players.length);
+    versusSelection.players.fill(localSelection, 0, 8);
+    lanMatch.room.players.forEach((player, slot) => {
+      const index = characters.findIndex((character) => character.id === player.character);
+      if (index >= 0) versusSelection.players[slot] = index;
+    });
+  }
   if (!lanMatch) {
     const playerIndex = versusSelection.players[0];
     versusSelection.players[1] = unlockedIndices.find((index) => index !== playerIndex) ?? playerIndex;
@@ -3333,8 +3350,9 @@ function getUnlockedVersusVillains() {
 }
 
 function renderVersusSelection() {
-  const first = characters[versusSelection.players[0]];
-  const second = characters[versusSelection.players[1]];
+  const first = characters[versusSelection.players[0]] || characters[0];
+  const second = characters[versusSelection.players[1]] || characters[1];
+  const isTournamentLobby = lanMatch?.room?.mode === 'TORNEIO';
   const cpuName = !lanMatch && versusSelection.opponentVillain?.name || second.name;
   $('#versus-name-one').textContent = first.name.toUpperCase();
   $('#versus-name-two').textContent = lanMatch ? second.name.toUpperCase() : `CPU · ${cpuName.toUpperCase()}`;
@@ -3343,11 +3361,32 @@ function renderVersusSelection() {
   $('#versus-player-one').classList.toggle('active', versusSelection.activePlayer === 0);
   $('#versus-player-two').classList.toggle('active', Boolean(lanMatch) && versusSelection.activePlayer === 1);
   $('#versus-player-two').style.cursor = lanMatch ? 'pointer' : 'default';
+  $('.versus-players').hidden = isTournamentLobby;
+  const tournamentRoster = $('#versus-tournament-roster');
+  tournamentRoster.hidden = !isTournamentLobby;
+  if (isTournamentLobby) {
+    tournamentRoster.innerHTML = lanMatch.room.players.map((player, slot) => {
+      const selectedIndex = versusSelection.players[slot];
+      const fighter = characters[selectedIndex];
+      const stats = player.rankedStats || {};
+      return `<article class="tournament-player${slot === lanMatch.slot ? ' current-player' : ''}">
+        <strong>${String(slot + 1).padStart(2, '0')} · ${player.name}</strong>
+        <span>${fighter ? fighter.short : 'ESCOLHA UM PERSONAGEM'}</span>
+        <small>${stats.points || 0} PTS · ${stats.wins || 0}V / ${stats.losses || 0}D · ${stats.winRate || 0}% · ${stats.matches || 0} RANQUEADAS</small>
+      </article>`;
+    }).join('');
+    const hostCanStart = lanMatch.slot === 0 && lanMatch.room.players.length === 8 && lanMatch.room.players.every((player) => player.character);
+    $('#versus-start').disabled = lanMatch.room.started || (lanMatch.slot === 0 && !hostCanStart);
+    $('#versus-start').textContent = lanMatch.room.started ? 'TORNEIO PRONTO' : lanMatch.slot === 0 ? 'INICIAR TORNEIO' : 'CONFIRMAR PERSONAGEM';
+  } else {
+    $('#versus-start').disabled = false;
+    $('#versus-start').textContent = 'INICIAR BATALHA';
+  }
   const characterCards = characters.map((character, index) => {
     const portrait = character.portraitDataUrl || character.spriteAsset.url;
-    const unlocked = hasCampaignAccess(character.id);
+    const unlocked = hasCampaignAccess(character.id) && !(isTournamentLobby && lanMatch.room.started);
     const selectedBy = versusSelection.players.flatMap((selection, player) => !versusSelection.opponentVillain && selection === index && (lanMatch || player === 0) ? [player + 1] : []);
-    return `<button type="button" class="versus-character${selectedBy.includes(1) ? ' p1-selected' : ''}${selectedBy.includes(2) ? ' p2-selected' : ''}${unlocked ? '' : ' locked'}" data-versus-character="${index}" style="--fighter-color:${character.color}" aria-label="${unlocked ? `Selecionar ${character.name}` : `${character.name} bloqueado`}" ${unlocked ? '' : 'disabled'}>
+    return `<button type="button" class="versus-character${selectedBy.includes(1) ? ' p1-selected' : ''}${selectedBy.includes(2) ? ' p2-selected' : ''}${isTournamentLobby && selectedBy.length ? ' tournament-selected' : ''}${unlocked ? '' : ' locked'}" data-versus-character="${index}" style="--fighter-color:${character.color}" aria-label="${unlocked ? `Selecionar ${character.name}` : `${character.name} bloqueado`}" ${unlocked ? '' : 'disabled'}>
       <img src="${portrait}" alt=""><strong>${character.short}</strong><small>${unlocked ? `PARTE ${String(character.part).padStart(2, '0')}` : 'CAPÍTULO BLOQUEADO'}</small><i>${selectedBy.map((player) => `P${player}`).join(' + ')}</i>
     </button>`;
   }).join('');
@@ -3360,7 +3399,11 @@ function renderVersusSelection() {
   }).join('');
   $('#versus-roster').innerHTML = characterCards + villainCards;
   $('#versus-hint').textContent = lanMatch
-    ? `SALA ${lanMatch.code} · VOCÊ É PLAYER ${lanMatch.slot + 1}. Escolha seu personagem e aguarde o anfitrião.`
+    ? isTournamentLobby
+      ? lanMatch.room.started
+        ? `TORNEIO ${lanMatch.code} · 8 PARTICIPANTES CONFIRMADOS. Esta sala está pronta para o torneio.`
+        : `TORNEIO ${lanMatch.code} · ${lanMatch.room.players.length}/8 PARTICIPANTES. Escolha seu personagem; o anfitrião inicia quando todos estiverem prontos.`
+      : `SALA ${lanMatch.code} · VOCÊ É PLAYER ${lanMatch.slot + 1}. Escolha seu personagem e aguarde o anfitrião.`
     : versusSelection.opponentVillain
     ? `CPU: ${versusSelection.opponentVillain.name} · vilão liberado ao concluir a Parte ${versusSelection.opponentVillain.part}.`
     : `Escolha seu personagem. A CPU usará ${second.name}; vilões de Partes concluídas também ficam disponíveis.`;
@@ -3370,6 +3413,17 @@ function startLocalVersus() {
   if (lanMatch) {
     const character = characters[versusSelection.players[lanMatch.slot]];
     void lanRequest(`/${lanMatch.code}/select`, { character: character.id }, lanMatch.token).then(async () => {
+      const isTournamentLobby = lanMatch.room.mode === 'TORNEIO';
+      if (isTournamentLobby) {
+        if (lanMatch.slot === 0) {
+          await lanRequest(`/${lanMatch.code}/start`, {}, lanMatch.token);
+          lanMatch.room.started = true;
+          renderVersusSelection();
+        } else {
+          $('#versus-hint').textContent = 'Personagem confirmado. Aguarde os 8 participantes e o início pelo anfitrião.';
+        }
+        return;
+      }
       if (lanMatch.slot === 0) {
         await lanRequest(`/${lanMatch.code}/start`, {}, lanMatch.token);
         lanMatch.room.started = true;
@@ -3619,7 +3673,7 @@ function attachP2PConnection(connection, { onJoin } = {}) {
     }
     if (message?.type === 'rpc' && lanMatch?.slot === 0) {
       try {
-        const result = handleP2PRoomRequest(1, message.path, message.body);
+        const result = handleP2PRoomRequest(connection.__roomSlot ?? 1, message.path, message.body);
         connection.send({ type: 'rpc-result', id: message.id, result });
       } catch (error) {
         connection.send({ type: 'rpc-result', id: message.id, error: error.message });
@@ -3637,18 +3691,20 @@ function handleP2PRoomRequest(slot, path, body = {}) {
   if (!room) throw new Error('A sala não está mais ativa.');
   const action = path.split('/').filter(Boolean).at(-1);
   if (action === 'select') {
+    if (room.started) throw new Error('As escolhas do torneio já foram encerradas.');
     const character = String(body.character || '');
     if (!/^[a-z0-9-]{1,32}$/.test(character)) throw new Error('Personagem inválido.');
     room.players[slot].character = character;
-    return { players: room.players.map(({ name, character: selected }) => ({ name, character: selected })) };
+    return { players: room.players.map(({ name, character: selected, rankedStats }) => ({ name, character: selected, rankedStats })) };
   }
   if (action === 'start') {
     if (slot !== 0) throw new Error('Somente quem criou a sala pode iniciar.');
-    if (room.players.length !== 2 || room.players.some((player) => !player.character)) throw new Error('Os dois jogadores precisam entrar e escolher um personagem.');
+    const requiredPlayers = room.mode === 'TORNEIO' ? 8 : 2;
+    if (room.players.length !== requiredPlayers || room.players.some((player) => !player.character)) throw new Error(room.mode === 'TORNEIO' ? 'O torneio precisa de 8 participantes e todos devem escolher um personagem.' : 'Os dois jogadores precisam entrar e escolher um personagem.');
     room.started = true;
     return { started: true };
   }
-  if (action === 'poll') return { code: room.code, mode: room.mode, players: room.players.map(({ name, character }) => ({ name, character })), inputs: room.inputs, snapshot: room.snapshot, started: room.started };
+  if (action === 'poll') return { code: room.code, mode: room.mode, players: room.players.map(({ name, character, rankedStats }) => ({ name, character, rankedStats })), inputs: room.inputs, snapshot: room.snapshot, started: room.started };
   if (action === 'input') {
     room.inputs[slot] = {
       x: Math.max(-1, Math.min(1, Number(body.input?.x) || 0)),
@@ -3666,6 +3722,19 @@ function handleP2PRoomRequest(slot, path, body = {}) {
     return { ok: true };
   }
   throw new Error('Ação de sala inválida.');
+}
+
+function getLocalRankedStats() {
+  const matches = Number(rohanProfile.rankedMatches) || 0;
+  const wins = Number(rohanProfile.rankedWins) || 0;
+  const losses = Number(rohanProfile.rankedLosses) || 0;
+  return {
+    points: Number(rohanProfile.rankedScore) || 0,
+    matches,
+    wins,
+    losses,
+    winRate: matches ? Math.round((wins / matches) * 100) : 0,
+  };
 }
 
 async function createP2PRoom(password) {
@@ -3686,17 +3755,21 @@ async function createP2PRoom(password) {
   }
   lanMatch = {
     code, token: 'peer-host', slot: 0, rankedResultRecorded: false, p2p: true,
-    room: { code, mode: activeMatchMode, players: [{ name: gameSettings.playerName, character: null }], inputs: [{ x: 0, y: 0, running: false, attack: 0, dash: 0, skills: [0, 0, 0, 0] }, { x: 0, y: 0, running: false, attack: 0, dash: 0, skills: [0, 0, 0, 0] }], snapshot: null, started: false },
+    room: { code, mode: activeMatchMode, players: [{ name: gameSettings.playerName, character: null, rankedStats: getLocalRankedStats() }], inputs: Array.from({ length: activeMatchMode === 'TORNEIO' ? 8 : 2 }, () => ({ x: 0, y: 0, running: false, attack: 0, dash: 0, skills: [0, 0, 0, 0] })), snapshot: null, started: false },
   };
   roomPeer.on('connection', (connection) => {
-    if (lanMatch.room.players.length >= 2) { connection.on('open', () => connection.close()); return; }
+    const maxPlayers = lanMatch.room.mode === 'TORNEIO' ? 8 : 2;
+    if (lanMatch.room.started || lanMatch.room.players.length >= maxPlayers) { connection.on('open', () => connection.close()); return; }
     attachP2PConnection(connection, {
       onJoin: (message) => {
         if (String(message.password || '') !== password) return { ok: false, error: 'Senha da sala incorreta.' };
-        if (lanMatch.room.players.length >= 2) return { ok: false, error: 'A sala já está cheia.' };
-        lanMatch.room.players.push({ name: String(message.name || 'Jogador 2').slice(0, 24), character: null });
+        if (lanMatch.room.started) return { ok: false, error: 'O torneio já começou.' };
+        if (lanMatch.room.players.length >= maxPlayers) return { ok: false, error: 'A sala já está cheia.' };
+        const slot = lanMatch.room.players.length;
+        lanMatch.room.players.push({ name: String(message.name || `Jogador ${slot + 1}`).slice(0, 24), character: null, rankedStats: message.rankedStats || getLocalRankedStats() });
+        connection.__roomSlot = slot;
         p2pConnection = connection;
-        return { ok: true, code, slot: 1, p2p: true, room: { code, mode: lanMatch.room.mode, players: lanMatch.room.players.map(({ name, character }) => ({ name, character })), started: false } };
+        return { ok: true, code, slot, p2p: true, room: { code, mode: lanMatch.room.mode, players: lanMatch.room.players.map(({ name, character, rankedStats }) => ({ name, character, rankedStats })), started: false } };
       },
     });
   });
@@ -3715,7 +3788,7 @@ async function joinP2PRoom(code, password) {
       connection.__joinResolve = (message) => { clearTimeout(timer); resolve(message); };
       connection.__joinReject = (error) => { clearTimeout(timer); reject(error); };
       attachP2PConnection(connection);
-      connection.on('open', () => connection.send({ type: 'join', password, name: gameSettings.playerName }));
+      connection.on('open', () => connection.send({ type: 'join', password, name: gameSettings.playerName, rankedStats: getLocalRankedStats() }));
       connection.on('error', () => { clearTimeout(timer); reject(new Error('Não foi possível conectar. Confira o código da sala e tente novamente.')); });
     });
     return { ...result, token: 'peer-guest', p2p: true };
@@ -3819,6 +3892,10 @@ function trackLanRoom(result) {
     if (!lanMatch) return;
     try {
       lanMatch.room = await lanRequest(`/${lanMatch.code}/poll`, null, lanMatch.token);
+      while (versusSelection.players.length < lanMatch.room.players.length) {
+        const selected = characters.findIndex((character) => character.id === lanMatch.room.players[versusSelection.players.length]?.character);
+        versusSelection.players.push(selected >= 0 ? selected : 0);
+      }
       lanMatch.room.players.forEach((player, slot) => {
         const index = characters.findIndex((character) => character.id === player.character);
         if (index >= 0) versusSelection.players[slot] = index;
@@ -3848,7 +3925,7 @@ function trackLanRoom(result) {
       } else if (lanMatch.slot === 1 && lanMatch.room.snapshot && state.networkMirror) {
         applyLanSnapshot(lanMatch.room.snapshot);
       }
-      if (lanMatch.room.started) launchLanBattle();
+      if (lanMatch.room.started && lanMatch.room.mode !== 'TORNEIO') launchLanBattle();
       if (lanMatch.room.players.length < 2) $('#versus-hint').textContent = `SALA ${lanMatch.code} · aguardando o segundo jogador entrar.`;
       else if (lanMatch.room.players.every((player) => player.character)) $('#versus-hint').textContent = 'Os dois jogadores escolheram seus personagens.';
     } catch (error) {
@@ -3901,6 +3978,10 @@ function openMatchModal(mode) {
   $('#modes-modal').hidden = true;
   activeMatchMode = mode;
   $('#match-mode-label').textContent = mode;
+  const rules = $('#match-modal .match-rules');
+  if (rules) rules.innerHTML = mode === 'TORNEIO'
+    ? '<span>ATÉ 8 PARTICIPANTES</span><b>ESCOLHA DE PERSONAGEM</b>'
+    : '<span>3 ROUNDS</span><b>180 SEGUNDOS</b>';
   $('#match-code').value = '';
   $('#match-password').value = '';
   $('#match-status').textContent = 'Crie uma sala e compartilhe o código, a senha e o endereço do jogo. Funciona em hospedagem estática e em celular.';
@@ -3918,7 +3999,7 @@ $('#match-create').addEventListener('click', async () => {
   }
   try {
     let room;
-    try { room = await lanRequest('', { name: gameSettings.playerName, mode: activeMatchMode, password }); }
+    try { room = await lanRequest('', { name: gameSettings.playerName, mode: activeMatchMode, password, rankedStats: getLocalRankedStats() }); }
     catch (error) {
       if (!(error instanceof TypeError) && !error.message.includes('não está executando o serviço de salas')) throw error;
       room = await createP2PRoom(password);
@@ -3944,7 +4025,7 @@ $('#match-join').addEventListener('click', async () => {
   }
   try {
     let room;
-    try { room = await lanRequest(`/${encodeURIComponent(code)}/join`, { name: gameSettings.playerName, password }); }
+    try { room = await lanRequest(`/${encodeURIComponent(code)}/join`, { name: gameSettings.playerName, password, rankedStats: getLocalRankedStats() }); }
     catch (error) {
       if (!(error instanceof TypeError) && !error.message.includes('não está executando o serviço de salas')) throw error;
       room = await joinP2PRoom(code, password);
@@ -3981,7 +4062,7 @@ function renderMultiplayerModes() {
   $('#modes-grid').innerHTML = `
     <button class="mode-card" type="button" data-rohan-mode="ranked"><strong>Rankeada</strong><p>Duelo online com pontuação registrada no perfil.</p><span class="mode-status">REDE</span></button>
     <button class="mode-card" type="button" data-rohan-mode="multiplayer-versus"><strong>Versus</strong><p>Desafie outra pessoa por código e senha da sala.</p><span class="mode-status">REDE</span></button>
-    <button class="mode-card" type="button" data-rohan-mode="tournament"><strong>Torneio</strong><p>Partida online de torneio em uma sala de rede.</p><span class="mode-status">REDE</span></button>
+    <button class="mode-card" type="button" data-rohan-mode="tournament"><strong>Torneio</strong><p>Sala online com até 8 participantes e seleção de personagem.</p><span class="mode-status">8 JOGADORES</span></button>
     <button class="mode-card" type="button" data-rohan-mode="back"><strong>VOLTAR</strong><p>Retornar à seleção dos modos.</p><span class="mode-status">MENU</span></button>
   `;
 }

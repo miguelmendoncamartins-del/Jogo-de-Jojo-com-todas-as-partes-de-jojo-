@@ -21,6 +21,10 @@ const defaultProfile = () => ({
   score: 1000,
   wins: 0,
   losses: 0,
+  rankedScore: 1000,
+  rankedMatches: 0,
+  rankedWins: 0,
+  rankedLosses: 0,
   defeatedRohan: false,
   rohanUnlocked: false,
   mostUsed: {},
@@ -33,11 +37,19 @@ export function loadRohanProfile(storage = globalThis.localStorage) {
   try {
     const raw = JSON.parse(storage?.getItem(STORAGE_KEY));
     if (!raw || typeof raw !== 'object') return defaultProfile();
+    const history = Array.isArray(raw.history) ? raw.history.slice(-100) : [];
+    const rankedEntries = history.filter((entry) => entry?.mode === 'ranked');
+    const rankedWins = rankedEntries.filter((entry) => entry.result === 'VITÓRIA').length;
+    const rankedLosses = rankedEntries.filter((entry) => entry.result === 'DERROTA').length;
     return {
       ...defaultProfile(),
       ...raw,
+      rankedScore: Number.isFinite(raw.rankedScore) ? Math.max(0, raw.rankedScore) : Math.max(0, 1000 + rankedWins * 25 - rankedLosses * 15),
+      rankedMatches: Number.isFinite(raw.rankedMatches) ? Math.max(0, raw.rankedMatches) : rankedEntries.length,
+      rankedWins: Number.isFinite(raw.rankedWins) ? Math.max(0, raw.rankedWins) : rankedWins,
+      rankedLosses: Number.isFinite(raw.rankedLosses) ? Math.max(0, raw.rankedLosses) : rankedLosses,
       mostUsed: raw.mostUsed && typeof raw.mostUsed === 'object' ? raw.mostUsed : {},
-      history: Array.isArray(raw.history) ? raw.history.slice(-100) : [],
+      history,
     };
   } catch {
     return defaultProfile();
@@ -57,6 +69,12 @@ export function recordRohanMatch(profile, result, mode = 'versus', opponent = 'R
   profile.wins += won ? 1 : 0;
   profile.losses += won ? 0 : 1;
   profile.score = Math.max(0, profile.score + (won ? 25 : -15));
+  if (mode === 'ranked') {
+    profile.rankedMatches = (profile.rankedMatches || 0) + 1;
+    profile.rankedWins = (profile.rankedWins || 0) + (won ? 1 : 0);
+    profile.rankedLosses = (profile.rankedLosses || 0) + (won ? 0 : 1);
+    profile.rankedScore = Math.max(0, (profile.rankedScore ?? profile.score) + (won ? 25 : -15));
+  }
   if (opponent === 'ROHAN' && won) {
     profile.defeatedRohan = true;
     profile.rohanUnlocked = true;

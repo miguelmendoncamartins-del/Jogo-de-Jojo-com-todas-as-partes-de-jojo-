@@ -220,7 +220,7 @@ h1 { margin: 5px 0 0; font: 700 27px/.95 'Barlow Condensed', sans-serif; }
 .versus-character.villain-unlocked { display: flex; min-height: 64px; flex-direction: column; justify-content: center; border-color: #94a8cf; background: #20283ad9; }
 .local-pvp .arena-powers { display: none; }
 .network-pvp .arena-powers { display: grid; }
-.chronicle-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.chronicle-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 8px; }
 .chronicle-grid div { border-left: 3px solid #f1d17c; padding-left: 8px; }
 .chronicle-grid b { display: block; margin-top: 3px; font-size: 20px; }
 .chronicle-history { margin-top: 10px; max-height: 90px; overflow: auto; font-size: 9px; }
@@ -302,7 +302,15 @@ h1 { margin: 5px 0 0; font: 700 27px/.95 'Barlow Condensed', sans-serif; }
 .versus-character i { position: absolute; top: 5px; left: 5px; display: none; padding: 3px 5px; color: #171722; background: var(--fighter-color); font-size: 7px; font-style: normal; font-weight: 900; }
 .versus-character.p1-selected, .versus-character.p2-selected { border-color: var(--fighter-color); box-shadow: 0 0 0 2px var(--fighter-color); }
 .versus-character.p1-selected i, .versus-character.p2-selected i { display: block; }
+.versus-character.tournament-selected i { display: block; }
 .versus-character.p2-selected { border-style: dashed; }
+.tournament-roster { display: grid; width: min(1080px, 100%); grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin: 0 auto 10px; }
+.tournament-player { min-width: 0; display: grid; gap: 5px; padding: 9px; border: 1px solid #625d72; background: #1b1b28; color: #f6f1e9; }
+.tournament-player strong { overflow: hidden; color: #f1d17c; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.tournament-player span { overflow: hidden; font: 800 14px 'Barlow Condensed', sans-serif; text-overflow: ellipsis; white-space: nowrap; }
+.tournament-player small { color: #aaa5b6; font-size: 8px; line-height: 1.4; }
+.tournament-player.current-player { border-color: #f1d17c; box-shadow: inset 0 0 0 1px #f1d17c; }
+.versus-character.tournament-selected { outline: 2px solid #f1d17c; outline-offset: 1px; }
 .versus-select-footer { display: flex; width: min(1080px, 100%); align-items: center; justify-content: space-between; gap: 15px; }
 .versus-select-footer > span { color: #c3bdce; font-size: 9px; }
 @keyframes heaven-spin { to { transform: rotate(1turn); } }
@@ -366,6 +374,7 @@ h1 { margin: 5px 0 0; font: 700 27px/.95 'Barlow Condensed', sans-serif; }
   .history-route-panel { min-height: 245px; }
   .history-stage-map { grid-auto-columns: minmax(142px, 42vw); }
   .versus-roster { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .tournament-roster { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .versus-character img { height: 76px; }
   .versus-select-content { gap: 11px; }
   .selection-topline { padding: 0 14px; }

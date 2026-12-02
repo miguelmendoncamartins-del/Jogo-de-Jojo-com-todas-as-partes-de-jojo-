@@ -48,9 +48,11 @@ function localLanRooms() {
             let code;
             do { code = Array.from({ length: 6 }, () => 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[Math.floor(Math.random() * 32)]).join(''); } while (lanRooms.has(code));
             const token = crypto.randomUUID();
-            const room = { code, passwordHash: hashPassword(password), mode: String(body.mode || 'VERSUS').slice(0, 24), players: [{ token, name: String(body.name || 'Jogador 1').slice(0, 24), character: null }], inputs: [{ x: 0, y: 0, running: false, attack: 0, dash: 0, skills: [0, 0, 0, 0] }, { x: 0, y: 0, running: false, attack: 0, dash: 0, skills: [0, 0, 0, 0] }], snapshot: null, started: false, updatedAt: Date.now() };
+            const mode = String(body.mode || 'VERSUS').slice(0, 24);
+            const rankedStats = (value = {}) => ({ points: Math.max(0, Number(value.points) || 0), matches: Math.max(0, Number(value.matches) || 0), wins: Math.max(0, Number(value.wins) || 0), losses: Math.max(0, Number(value.losses) || 0), winRate: Math.max(0, Math.min(100, Number(value.winRate) || 0)) });
+            const room = { code, passwordHash: hashPassword(password), mode, players: [{ token, name: String(body.name || 'Jogador 1').slice(0, 24), character: null, rankedStats: rankedStats(body.rankedStats) }], inputs: Array.from({ length: mode === 'TORNEIO' ? 8 : 2 }, () => ({ x: 0, y: 0, running: false, attack: 0, dash: 0, skills: [0, 0, 0, 0] })), snapshot: null, started: false, updatedAt: Date.now() };
             lanRooms.set(code, room);
-            return respond(201, { code, token, slot: 0, room: { code, mode: room.mode, players: room.players.map(({ name, character }) => ({ name, character })), started: false } });
+            return respond(201, { code, token, slot: 0, room: { code, mode: room.mode, players: room.players.map(({ name, character, rankedStats }) => ({ name, character, rankedStats })), started: false } });
           }
           const parts = url.pathname.split('/').filter(Boolean);
           const code = (parts[2] || '').toUpperCase();
@@ -58,14 +60,17 @@ function localLanRooms() {
           const room = lanRooms.get(code);
           if (!room) return respond(404, { error: 'Sala não encontrada ou expirada.' });
           if (req.method === 'POST' && action === 'join') {
-            if (room.players.length >= 2) return respond(409, { error: 'A sala já está cheia.' });
+            const maxPlayers = room.mode === 'TORNEIO' ? 8 : 2;
+            if (room.started) return respond(409, { error: 'A sala já iniciou e não aceita novas inscrições.' });
+            if (room.players.length >= maxPlayers) return respond(409, { error: 'A sala já está cheia.' });
             const body = await readJson(req);
             const providedPassword = String(body.password || '').trim();
             if (!providedPassword || !passwordsMatch(hashPassword(providedPassword), room.passwordHash)) return respond(403, { error: 'Senha da sala incorreta.' });
             const token = crypto.randomUUID();
-            room.players.push({ token, name: String(body.name || 'Jogador 2').slice(0, 24), character: null });
+            const stats = body.rankedStats || {};
+            room.players.push({ token, name: String(body.name || `Jogador ${room.players.length + 1}`).slice(0, 24), character: null, rankedStats: { points: Math.max(0, Number(stats.points) || 0), matches: Math.max(0, Number(stats.matches) || 0), wins: Math.max(0, Number(stats.wins) || 0), losses: Math.max(0, Number(stats.losses) || 0), winRate: Math.max(0, Math.min(100, Number(stats.winRate) || 0)) } });
             room.updatedAt = Date.now();
-            return respond(200, { code, token, slot: 1, room: { code, mode: room.mode, players: room.players.map(({ name, character }) => ({ name, character })), started: false } });
+            return respond(200, { code, token, slot: room.players.length - 1, room: { code, mode: room.mode, players: room.players.map(({ name, character, rankedStats }) => ({ name, character, rankedStats })), started: false } });
           }
           const body = action === 'poll' ? null : await readJson(req);
           const authorization = req.headers.authorization || '';
@@ -74,18 +79,20 @@ function localLanRooms() {
           if (slot < 0) return respond(403, { error: 'Este navegador não pertence a essa sala.' });
           if (req.method === 'GET' && action === 'poll') {
             room.updatedAt = Date.now();
-            return respond(200, { code, mode: room.mode, players: room.players.map(({ name, character }) => ({ name, character })), inputs: room.inputs, snapshot: room.snapshot, started: room.started });
+            return respond(200, { code, mode: room.mode, players: room.players.map(({ name, character, rankedStats }) => ({ name, character, rankedStats })), inputs: room.inputs, snapshot: room.snapshot, started: room.started });
           }
           if (req.method === 'POST' && action === 'select') {
+            if (room.started) return respond(409, { error: 'As escolhas do torneio já foram encerradas.' });
             const character = String(body.character || '');
             if (!/^[a-z0-9-]{1,32}$/.test(character)) return respond(400, { error: 'Personagem inválido.' });
             room.players[slot].character = character;
             room.updatedAt = Date.now();
-            return respond(200, { players: room.players.map(({ name, character: selected }) => ({ name, character: selected })) });
+            return respond(200, { players: room.players.map(({ name, character: selected, rankedStats }) => ({ name, character: selected, rankedStats })) });
           }
           if (req.method === 'POST' && action === 'start') {
             if (slot !== 0) return respond(403, { error: 'Somente quem criou a sala pode iniciar.' });
-            if (room.players.length !== 2 || room.players.some((player) => !player.character)) return respond(409, { error: 'Os dois jogadores precisam entrar e escolher um personagem.' });
+            const requiredPlayers = room.mode === 'TORNEIO' ? 8 : 2;
+            if (room.players.length !== requiredPlayers || room.players.some((player) => !player.character)) return respond(409, { error: room.mode === 'TORNEIO' ? 'O torneio precisa de 8 participantes e todos devem escolher um personagem.' : 'Os dois jogadores precisam entrar e escolher um personagem.' });
             room.started = true;
             room.updatedAt = Date.now();
             return respond(200, { started: true });
