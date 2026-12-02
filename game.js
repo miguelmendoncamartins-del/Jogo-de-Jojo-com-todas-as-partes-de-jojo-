@@ -2532,7 +2532,7 @@ function drawFighter(x, y, color, isPlayer, scale = 1, facingX = 1, hitFlash = 0
   const step = [-1, 0, 1, 0][frame];
   const idleBob = [0, -0.5, -1, -0.5][frame];
   const walkBob = [0, -1.5, 0, -1.5][frame];
-  const bob = attacking ? Math.sin(state.elapsed * 26) * 2 : walking ? walkBob[frame] : idleBob;
+  const bob = attacking ? Math.sin(state.elapsed * 26) * 2 : walking ? walkBob : idleBob;
   ctx.save();
   ctx.translate(Math.round(x + (walking ? step * 1.2 : 0)), Math.round(y + bob));
   ctx.scale(facingX < 0 ? -1 : 1, 1);
