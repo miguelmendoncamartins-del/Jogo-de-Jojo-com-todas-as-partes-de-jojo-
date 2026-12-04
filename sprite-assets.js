@@ -308,7 +308,7 @@ export function prepareSpriteImage(image, maxWidth = 256, maxHeight = 384) {
 }
 
 export function spriteAnimationFrame(mode, elapsed, phase = 0) {
-  const frameRates = { idle: 8, walk: 12, attack: 15, special: 15 };
+  const frameRates = { idle: 3, walk: 9, attack: 15, special: 15 };
   const frameRate = frameRates[mode];
   if (!frameRate) throw new RangeError(`Animação de sprite inválida: ${mode}`);
   return ((Math.floor(Math.max(0, elapsed) * frameRate + phase) % 4) + 4) % 4;
@@ -316,8 +316,8 @@ export function spriteAnimationFrame(mode, elapsed, phase = 0) {
 
 export function resolveSpriteAction(frames, attacking, moving, attackAction = 'special') {
   if (attacking) {
-    // The game numbers skill slots from zero, while the artwork files use 1–3.
-    const artworkAction = /^skill-[0-2]$/.test(attackAction)
+    // Keep zero-based game slots distinct from one-based artwork filenames.
+    const artworkAction = /^skill-slot-[0-2]$/.test(attackAction)
       ? `skill-${Number(attackAction.slice(-1)) + 1}`
       : attackAction;
     return frames?.[artworkAction] ? artworkAction : frames?.special ? 'special' : 'idle';

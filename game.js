@@ -1353,7 +1353,7 @@ function performNetworkPvpSkill(attacker, target, skillSlot, character) {
   attacker.energy -= skill.energy;
   attacker.skillCooldowns[skill.id] = skill.cooldown / 1000;
   attacker.attackTimer = skill.duration;
-  attacker.attackAction = `skill-${skillSlot}`;
+  attacker.attackAction = `skill-slot-${skillSlot}`;
   const targetIsInvulnerable = target === state.player ? state.invulnerable > 0 : target.invulnerable > 0;
   const hit = !targetIsInvulnerable && isActorInFacingRange(attacker, target, skill.range, -0.35);
   if (hit) {
@@ -1408,7 +1408,7 @@ function useSkill(slot) {
   if (skill.effect === 'time-stop' && character.id === 'dio') playNamedSfx(ZA_WARUDO_SFX);
   state.cooldowns[skill.id] = skill.cooldown / 1000;
   state.player.attackTimer = skill.duration;
-  state.player.attackAction = `skill-${slot}`;
+  state.player.attackAction = `skill-slot-${slot}`;
   state.screenShake = skill.tier === 'supreme' || skill.tier === 'awakening' ? 7 : 3;
   activateSkill(skill);
   if (isOverHeaven() && slot === 0) playNamedSfx('muda_muda_muda_sound_effect.mp3');
