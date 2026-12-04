@@ -181,6 +181,35 @@
     </main>
     <script src="./vendor/phaser.min.js"></script>
     <script src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js" defer></script>
-    <script type="module" src="./game.js?v=peer-room-mobile-1"></script>
+    <script>
+      window.reportGameError = (error) => {
+        let notice = document.getElementById('game-startup-error');
+        if (!notice) {
+          notice = document.createElement('div');
+          notice.id = 'game-startup-error';
+          notice.setAttribute('role', 'alert');
+          Object.assign(notice.style, {
+            position: 'fixed', inset: 'auto 12px 12px', zIndex: '10000',
+            maxHeight: '35vh', overflow: 'auto', padding: '12px 14px',
+            border: '1px solid #ed7485', color: '#ffe4e8', background: '#211722f5',
+            font: '12px/1.5 monospace', whiteSpace: 'pre-wrap', overflowWrap: 'anywhere',
+          });
+          document.body.append(notice);
+        }
+        const detail = error?.stack || error?.message || String(error || 'Erro desconhecido');
+        notice.textContent = `O jogo encontrou um erro. Envie esta mensagem para corrigirmos:\n${detail}`;
+      };
+      window.addEventListener('error', (event) => window.reportGameError(event.error || event.message));
+      window.addEventListener('unhandledrejection', (event) => window.reportGameError(event.reason));
+      document.getElementById('title-start').addEventListener('click', () => {
+        document.getElementById('title-screen').hidden = true;
+        const modes = document.getElementById('modes-modal');
+        modes.hidden = false;
+        modes.style.display = 'grid';
+      });
+    </script>
+    <script type="module">
+      import('./game.js?v=static-server-modes-fix-5').catch((error) => window.reportGameError(error));
+    </script>
   </body>
 </html>

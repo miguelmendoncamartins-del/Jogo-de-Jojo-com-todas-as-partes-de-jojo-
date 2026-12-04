@@ -257,6 +257,7 @@ h1 { margin: 5px 0 0; font: 700 27px/.95 'Barlow Condensed', sans-serif; }
 .history-character-list { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
 .history-character { position: relative; min-width: 0; padding: 0 0 7px; border: 1px solid #686178; color: #f5f1e9; background: #211f2b; cursor: pointer; }
 .history-character img { display: block; width: 100%; height: clamp(56px, 9vh, 88px); object-fit: cover; object-position: center 19%; image-rendering: pixelated; }
+.history-character .sprite-sheet-preview { display: block; width: 100%; height: clamp(56px, 9vh, 88px); background-repeat: no-repeat; background-position: left center; background-size: 400% 100%; image-rendering: pixelated; }
 .history-character span { display: block; margin-top: 5px; font: 700 11px 'Barlow Condensed', sans-serif; }
 .history-character small { display: block; margin-top: 2px; color: #b1abbd; font-size: 7px; }
 .history-character.selected { border-color: #f2cf79; box-shadow: 0 0 0 2px #f2cf7977; }
@@ -297,6 +298,7 @@ h1 { margin: 5px 0 0; font: 700 27px/.95 'Barlow Condensed', sans-serif; }
 .versus-roster { display: grid; width: min(1080px, 100%); grid-template-columns: repeat(9, minmax(0, 1fr)); gap: 8px; }
 .versus-character { position: relative; min-width: 0; overflow: hidden; padding: 0 0 7px; border: 1px solid #625d72; color: #f6f1e9; background: #1b1b28; cursor: pointer; }
 .versus-character img { display: block; width: 100%; height: clamp(72px, 15vh, 132px); object-fit: cover; object-position: center 17%; image-rendering: pixelated; }
+.versus-character .sprite-sheet-preview { display: block; width: 100%; height: clamp(72px, 15vh, 132px); background-repeat: no-repeat; background-position: left center; background-size: 400% 100%; image-rendering: pixelated; }
 .versus-character strong { display: block; margin-top: 6px; font: 800 12px 'Barlow Condensed', sans-serif; }
 .versus-character small { display: block; margin-top: 2px; color: #aaa5b6; font-size: 7px; }
 .versus-character i { position: absolute; top: 5px; left: 5px; display: none; padding: 3px 5px; color: #171722; background: var(--fighter-color); font-size: 7px; font-style: normal; font-weight: 900; }
@@ -369,6 +371,7 @@ h1 { margin: 5px 0 0; font: 700 27px/.95 'Barlow Condensed', sans-serif; }
   .history-select-layout { grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 18px 16px; }
   .history-character-list { grid-template-columns: repeat(9, minmax(54px, 1fr)); overflow-x: auto; padding: 4px; }
   .history-character img { height: 54px; }
+  .history-character .sprite-sheet-preview { height: 54px; }
   .history-character-panel > p { margin-bottom: 10px; }
   .history-character-panel h2 { font-size: 30px; }
   .history-route-panel { min-height: 245px; }
@@ -376,6 +379,7 @@ h1 { margin: 5px 0 0; font: 700 27px/.95 'Barlow Condensed', sans-serif; }
   .versus-roster { grid-template-columns: repeat(5, minmax(0, 1fr)); }
   .tournament-roster { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .versus-character img { height: 76px; }
+  .versus-character .sprite-sheet-preview { height: 76px; }
   .versus-select-content { gap: 11px; }
   .selection-topline { padding: 0 14px; }
   .mobile-dash-controls { position: absolute; left: 114px; bottom: 8px; z-index: 3; display: grid; gap: 6px; }
@@ -404,6 +408,7 @@ h1 { margin: 5px 0 0; font: 700 27px/.95 'Barlow Condensed', sans-serif; }
   .history-select-layout { gap: 12px; padding: 12px 10px; }
   .history-character-list { grid-template-columns: repeat(9, minmax(45px, 1fr)); gap: 4px; }
   .history-character img { height: 43px; }
+  .history-character .sprite-sheet-preview { height: 43px; }
   .history-route-panel { min-height: 0; }
   .route-heading h2 { font-size: 36px; }
   .history-stage-map { grid-auto-columns: minmax(125px, 55vw); padding-top: 16px; }
@@ -419,6 +424,7 @@ h1 { margin: 5px 0 0; font: 700 27px/.95 'Barlow Condensed', sans-serif; }
   .versus-mark { font-size: 20px; }
   .versus-roster { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; }
   .versus-character img { height: 76px; }
+  .versus-character .sprite-sheet-preview { height: 76px; }
   .versus-select-footer { align-items: stretch; flex-direction: column; }
   .versus-select-footer .selection-confirm { width: 100%; }
 }

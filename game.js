@@ -1,6 +1,6 @@
 const Phaser = globalThis.Phaser;
 import { campaigns, getCampaignForCharacter } from './campaigns.js';
-import { allySprite, characterSprite, loadSpriteImages, resolveSpriteAsset, resolveSpriteAction, spriteAnimationFrame } from './sprite-assets.js';
+import { allySprite, characterSprite, loadSpriteImages, resolveSpriteAsset, resolveSpriteAction, spriteAnimationFrame } from './sprite-assets.js?v=special-attack-frames-6';
 import {
   ROHAN_MODES,
   loadRohanProfile,
@@ -3176,8 +3176,14 @@ $('#pause-modes').addEventListener('click', () => {
 });
 
 function renderRohanChronicles() {
-  const history = rohanProfile.history.slice(0, 6).map((entry) =>
-    `<div>${entry.at.slice(0, 10)} · ${entry.mode.toUpperCase()} · ${entry.opponent} · <strong>${entry.result}</strong></div>`
+  const history = rohanProfile.history.slice(0, 6).map((entry) => {
+    const record = entry && typeof entry === 'object' ? entry : {};
+    const date = typeof record.at === 'string' ? record.at.slice(0, 10) : 'DATA INDISPONÍVEL';
+    const mode = typeof record.mode === 'string' ? record.mode.toUpperCase() : 'PARTIDA';
+    const opponent = typeof record.opponent === 'string' ? record.opponent : 'OPONENTE';
+    const result = typeof record.result === 'string' ? record.result : 'SEM RESULTADO';
+    return `<div>${date} · ${mode} · ${opponent} · <strong>${result}</strong></div>`;
+  }
   ).join('') || '<div>Nenhuma partida registrada nesta temporada.</div>';
   const rankedWinRate = rohanProfile.rankedMatches
     ? Math.round((rohanProfile.rankedWins / rohanProfile.rankedMatches) * 100)
@@ -3248,6 +3254,14 @@ function closeMatchModal() {
 let historySelectedCharacter = state.selected;
 const versusSelection = { activePlayer: 0, players: [0, 1], opponentVillain: null };
 
+function spritePreviewMarkup(asset, portraitDataUrl) {
+  if (portraitDataUrl) return `<img src="${portraitDataUrl}" alt="">`;
+  if (asset?.isSpriteSheet) {
+    return `<span class="sprite-sheet-preview" aria-hidden="true" style="background-image:url('${asset.url}')"></span>`;
+  }
+  return asset?.url ? `<img src="${asset.url}" alt="">` : '';
+}
+
 function renderHistorySelection() {
   const character = characters[historySelectedCharacter];
   const campaign = getCampaignForCharacter(character.id);
@@ -3266,9 +3280,8 @@ function renderHistorySelection() {
   $('#history-start').textContent = currentStage ? 'CONTINUAR CAPÍTULO' : 'JORNADA CONCLUÍDA';
   $('#history-character-list').innerHTML = characters.map((entry, index) => {
     const available = hasCampaignAccess(entry.id);
-    const portrait = entry.portraitDataUrl || entry.spriteAsset.url;
     return `<button type="button" class="history-character${index === historySelectedCharacter ? ' selected' : ''}${available ? '' : ' locked'}" data-history-character="${index}" ${available ? '' : 'disabled'}>
-      <img src="${portrait}" alt=""><span>${entry.short}</span><small>PARTE ${String(entry.part).padStart(2, '0')}</small>
+      ${spritePreviewMarkup(entry.spriteAsset, entry.portraitDataUrl)}<span>${entry.short}</span><small>PARTE ${String(entry.part).padStart(2, '0')}</small>
     </button>`;
   }).join('');
   $('#history-stage-map').innerHTML = campaign.stages.map((entry, index) => {
@@ -3283,7 +3296,7 @@ function renderHistorySelection() {
 
 function openHistorySelection() {
   historySelectedCharacter = state.selected;
-  $('#modes-modal').hidden = true;
+  hideModesModal();
   $('#history-select').hidden = false;
   renderHistorySelection();
   $('#history-back').focus();
@@ -3316,7 +3329,7 @@ function openVersusSelection() {
     if (index >= 0) versusSelection.players[slot] = index;
   });
   versusSelection.activePlayer = lanMatch ? lanMatch.slot : 0;
-  $('#modes-modal').hidden = true;
+  hideModesModal();
   $('#versus-select').hidden = false;
   renderVersusSelection();
   $('#versus-back').focus();
@@ -3383,18 +3396,16 @@ function renderVersusSelection() {
     $('#versus-start').textContent = 'INICIAR BATALHA';
   }
   const characterCards = characters.map((character, index) => {
-    const portrait = character.portraitDataUrl || character.spriteAsset.url;
     const unlocked = hasCampaignAccess(character.id) && !(isTournamentLobby && lanMatch.room.started);
     const selectedBy = versusSelection.players.flatMap((selection, player) => !versusSelection.opponentVillain && selection === index && (lanMatch || player === 0) ? [player + 1] : []);
     return `<button type="button" class="versus-character${selectedBy.includes(1) ? ' p1-selected' : ''}${selectedBy.includes(2) ? ' p2-selected' : ''}${isTournamentLobby && selectedBy.length ? ' tournament-selected' : ''}${unlocked ? '' : ' locked'}" data-versus-character="${index}" style="--fighter-color:${character.color}" aria-label="${unlocked ? `Selecionar ${character.name}` : `${character.name} bloqueado`}" ${unlocked ? '' : 'disabled'}>
-      <img src="${portrait}" alt=""><strong>${character.short}</strong><small>${unlocked ? `PARTE ${String(character.part).padStart(2, '0')}` : 'CAPÍTULO BLOQUEADO'}</small><i>${selectedBy.map((player) => `P${player}`).join(' + ')}</i>
+      ${spritePreviewMarkup(character.spriteAsset, character.portraitDataUrl)}<strong>${character.short}</strong><small>${unlocked ? `PARTE ${String(character.part).padStart(2, '0')}` : 'CAPÍTULO BLOQUEADO'}</small><i>${selectedBy.map((player) => `P${player}`).join(' + ')}</i>
     </button>`;
   }).join('');
   const villainCards = lanMatch ? '' : getUnlockedVersusVillains().map((villain) => {
     const selected = versusSelection.opponentVillain?.id === villain.id;
-    const portrait = villain.spriteAsset?.url || '';
     return `<button type="button" class="versus-character villain-unlocked${selected ? ' p2-selected' : ''}" data-versus-villain="${villain.id}" style="--fighter-color:#94a8cf" aria-label="${selected ? 'Adversário selecionado: ' : 'Selecionar vilão: '}${villain.name}">
-      ${portrait ? `<img src="${portrait}" alt="">` : ''}<strong>${selected ? 'CPU SELECIONADA' : 'VILÃO DESBLOQUEADO'}</strong><small>PARTE ${String(villain.part).padStart(2, '0')} · ${villain.name.toUpperCase()}</small>
+      ${spritePreviewMarkup(villain.spriteAsset, villain.portraitDataUrl)}<strong>${selected ? 'CPU SELECIONADA' : 'VILÃO DESBLOQUEADO'}</strong><small>PARTE ${String(villain.part).padStart(2, '0')} · ${villain.name.toUpperCase()}</small>
     </button>`;
   }).join('');
   $('#versus-roster').innerHTML = characterCards + villainCards;
@@ -3609,7 +3620,7 @@ function returnToOnlineRoomMenu() {
     state.localPvp = false;
     document.body.classList.remove('local-pvp', 'network-pvp');
     $('#versus-select').hidden = true;
-    $('#modes-modal').hidden = true;
+    hideModesModal();
     openMatchModal(roomMode);
     $('#match-status').textContent = 'Partida encerrada. Crie uma nova sala ou entre em outra para jogar novamente.';
   }, 1500);
@@ -3975,7 +3986,7 @@ function applyLanSnapshot(snapshot) {
 }
 
 function openMatchModal(mode) {
-  $('#modes-modal').hidden = true;
+  hideModesModal();
   activeMatchMode = mode;
   $('#match-mode-label').textContent = mode;
   const rules = $('#match-modal .match-rules');
@@ -4090,7 +4101,7 @@ $('#modes-grid').addEventListener('click', (event) => {
     choosingOnlineMode = true;
     openMatchModal('TORNEIO');
   } else if (mode === 'training') {
-    $('#modes-modal').hidden = true;
+    hideModesModal();
     $('#training-enemy').innerHTML = '<option value="rohan">Rohan Kishibe</option>' + characters.map((character) => `<option value="${character.id}">${character.name}</option>`).join('');
     $('#training-modal').hidden = false;
     $('#training-ai').value = '3';

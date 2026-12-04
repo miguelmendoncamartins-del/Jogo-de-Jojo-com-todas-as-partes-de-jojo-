@@ -6,11 +6,23 @@ const ROLE_DIRECTORIES = Object.freeze({
   secretBoss: 'Chefe-Secreto',
 });
 
-const animationFiles = import.meta.glob('./Jojo-Sprite/*/*/{idle,walk,skill-1,skill-2,skill-3}.webp', {
-  eager: true,
-  query: '?url',
-  import: 'default',
+// Keep this catalog usable from both Vite and a plain static HTTP server.
+// import.meta.glob is Vite-only and makes the whole game module fail elsewhere.
+const ANIMATION_FOLDERS = Object.freeze({
+  'Boss-Secundário': ['Aisho Dainenjiyama', 'Akira', 'Anjuro', 'Blackmore', 'BrufordAnime1', "D'arby", 'Devo-Jojo', 'Diego', 'Dragoa', 'EsidisiRender', 'Foo_Fighers', 'Formaggio', 'Ghiaccio', 'Gweens', 'Illuso', 'Jack_Jojo', 'Johngalli A', 'Keicho', 'N_Doul', 'Polpo', 'Poor_Tom', 'Prosciutto_Pesci', 'Rikiel-Jojo', 'Ringo', 'Rohan', 'Santana', 'Shigechi', 'Sportsmaxx', 'Tamaki Damo', 'Tarkus', 'Terence_Anime', 'Vanilla_Ice', 'Wamuu', 'Yotsuyu_Yagiyama', 'Yukako_Fullbody', 'versus'],
+  'Chefe-Final': ['Diavolo', 'Dio_1', 'Dio_3', 'FunnyValentine', 'Kira_1', 'Kira_2', 'Pucci', 'WonderOfYou'],
+  'Chefe-Secreto': ['DioOverHeaven'],
+  Protagonista: ['Gappy', 'Giorno', 'Jodio', 'Jolyne', 'Jonathan', 'JonnyJoestar', 'Joseph', 'Josuke', 'JotaroAnime3'],
 });
+
+const ANIMATION_FOLDER_ALIASES = Object.freeze({ johnnyanimepng: 'JonnyJoestar' });
+
+function animationFolder(directory, name) {
+  const names = ANIMATION_FOLDERS[directory] || [];
+  return names.find((folder) => normalize(folder) === normalize(name))
+    || ANIMATION_FOLDER_ALIASES[normalize(name)]
+    || null;
+}
 
 const fileUrls = [
   './Jojo-Sprite/Aliados-do-Protagonista/Avdol.jpeg',
@@ -70,7 +82,7 @@ const fileUrls = [
   './Jojo-Sprite/Chefe-Final/Wonder Of You + Toru.jpeg',
   './Jojo-Sprite/Chefe-Final/funny-valentine.jpeg',
   './Jojo-Sprite/Chefe-Final/kira_1.jpeg',
-  './Jojo-Sprite/Chefe-Secreto/Dio Over Heaven.jpeg',
+  './Jojo-Sprite/Chefe-Secreto/DioOverHeaven/idle.webp',
   './Jojo-Sprite/Protagonista/Gappy.jpeg',
   './Jojo-Sprite/Protagonista/Giorno.jpeg',
   './Jojo-Sprite/Protagonista/Jodio.jpeg',
@@ -130,18 +142,28 @@ const aliases = Object.freeze({
 const normalizedAliases = new Map(Object.entries(aliases).map(([name, candidates]) => [normalize(name), candidates]));
 
 export const spriteAssets = Object.freeze(fileUrls
-  .map(([path, url]) => {
-    const fileName = path.split('/').at(-1);
-    const directory = path.split('/').at(-2);
-    const name = fileName.replace(/\.[^.]+$/, '');
+  .map(([path, originalUrl]) => {
+    const parts = path.split('/');
+    const isSecretBossAnimation = parts[2] === 'Chefe-Secreto' && parts[3] === 'DioOverHeaven';
+    const fileName = parts.at(-1);
+    const directory = isSecretBossAnimation ? parts[2] : parts.at(-2);
+    const name = isSecretBossAnimation ? 'Dio Over Heaven' : fileName.replace(/\.[^.]+$/, '');
+    const folder = animationFolder(directory, name);
+    const resolvedPath = folder
+      ? `./Jojo-Sprite/${directory}/${encodeURIComponent(folder)}/idle.webp`
+      : path;
+    const url = typeof document === 'undefined'
+      ? originalUrl
+      : new URL(resolvedPath, document.baseURI).href;
     return {
       key: `character-${normalize(directory)}-${normalize(name)}`,
       url,
-      path,
+      path: resolvedPath,
       directory,
       name,
       normalizedName: normalize(name),
       comparableName: normalize(name).replace(/\d+$/, ''),
+      isSpriteSheet: Boolean(folder),
     };
   })
   .sort((first, second) => first.path.localeCompare(second.path)));
@@ -286,7 +308,7 @@ export function prepareSpriteImage(image, maxWidth = 256, maxHeight = 384) {
 }
 
 export function spriteAnimationFrame(mode, elapsed, phase = 0) {
-  const frameRates = { idle: 3, walk: 9, attack: 15, special: 15 };
+  const frameRates = { idle: 8, walk: 12, attack: 15, special: 15 };
   const frameRate = frameRates[mode];
   if (!frameRate) throw new RangeError(`Animação de sprite inválida: ${mode}`);
   return ((Math.floor(Math.max(0, elapsed) * frameRate + phase) % 4) + 4) % 4;
@@ -304,23 +326,38 @@ export function resolveSpriteAction(frames, attacking, moving, attackAction = 's
   return frames?.idle ? 'idle' : 'walk';
 }
 
+function cropSpriteSheetFrame(image, index) {
+  if (image.naturalWidth % 4 !== 0) {
+    throw new Error(`A folha precisa ter quatro quadros horizontais iguais (${image.naturalWidth} px).`);
+  }
+  const frameWidth = image.naturalWidth / 4;
+  const frame = document.createElement('canvas');
+  frame.width = frameWidth;
+  frame.height = image.naturalHeight;
+  const context = frame.getContext('2d');
+  context.imageSmoothingEnabled = false;
+  context.drawImage(image, index * frameWidth, 0, frameWidth, image.naturalHeight, 0, 0, frameWidth, image.naturalHeight);
+  return frame;
+}
+
 async function loadCharacterAnimationFrames(asset, sprite) {
-  const actions = ['idle', 'walk', 'skill-1', 'skill-2', 'skill-3'];
+  const actions = ['idle', 'walk', 'special', 'skill-1', 'skill-2', 'skill-3'];
   const frames = {};
+  const folder = animationFolder(asset.directory, asset.name);
+  if (!folder) return;
   await Promise.all(actions.map(async (action) => {
-    const normalizedAssetName = normalize(asset.name);
-    const match = Object.entries(animationFiles).find(([path]) => {
-      const parts = path.split('/');
-      return parts[2] === asset.directory && normalize(parts[3]) === normalizedAssetName
-        && parts[4] === `${action}.webp`;
-    });
-    if (!match) return;
     try {
+      const url = new URL(`./Jojo-Sprite/${asset.directory}/${encodeURIComponent(folder)}/${action}.webp`, document.baseURI);
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const image = new Image();
       image.decoding = 'async';
-      image.src = new URL(match[1], document.baseURI).href;
+      image.src = url.href;
       await image.decode();
-      frames[action] = Array(4).fill(image);
+      if (image.naturalWidth % 4 !== 0) {
+        throw new Error(`A folha precisa ter quatro quadros horizontais iguais (${image.naturalWidth} px).`);
+      }
+      frames[action] = Array.from({ length: 4 }, (_, index) => cropSpriteSheetFrame(image, index));
     } catch (error) {
       console.warn(`Animação indisponível: ${asset.name}/${action}`, error);
     }
@@ -358,7 +395,8 @@ export async function loadSpriteImages(requestedAssets = spriteAssets, onProgres
         image.decoding = 'async';
         image.src = objectUrl;
         await image.decode();
-        const sprite = prepareSpriteImage(image);
+        const previewImage = asset.isSpriteSheet ? cropSpriteSheetFrame(image, 0) : image;
+        const sprite = prepareSpriteImage(previewImage);
         await loadCharacterAnimationFrames(asset, sprite);
         prepared.set(asset.key, sprite);
       } catch (error) {
