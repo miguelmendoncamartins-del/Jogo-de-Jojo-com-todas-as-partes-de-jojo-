@@ -6,6 +6,12 @@ const ROLE_DIRECTORIES = Object.freeze({
   secretBoss: 'Chefe-Secreto',
 });
 
+const animationFiles = import.meta.glob('./Jojo-Sprite/*/*/{idle,walk,skill-1,skill-2,skill-3}.webp', {
+  eager: true,
+  query: '?url',
+  import: 'default',
+});
+
 const fileUrls = [
   './Jojo-Sprite/Aliados-do-Protagonista/Avdol.jpeg',
   './Jojo-Sprite/Aliados-do-Protagonista/Bucciarati.jpeg',
@@ -288,48 +294,41 @@ export function spriteAnimationFrame(mode, elapsed, phase = 0) {
 
 export function resolveSpriteAction(frames, attacking, moving, attackAction = 'special') {
   if (attacking) {
-    return frames?.[attackAction] ? attackAction : frames?.special ? 'special' : 'idle';
+    // The game numbers skill slots from zero, while the artwork files use 1–3.
+    const artworkAction = /^skill-[0-2]$/.test(attackAction)
+      ? `skill-${Number(attackAction.slice(-1)) + 1}`
+      : attackAction;
+    return frames?.[artworkAction] ? artworkAction : frames?.special ? 'special' : 'idle';
   }
   if (moving) return frames?.walk ? 'walk' : 'idle';
   return frames?.idle ? 'idle' : 'walk';
 }
 
-async function loadPixelAnimationFrames(asset, sprite) {
-  const actions = ['idle', 'walk', 'special', 'skill-0', 'skill-1', 'skill-2', 'skill-3'];
+async function loadCharacterAnimationFrames(asset, sprite) {
+  const actions = ['idle', 'walk', 'skill-1', 'skill-2', 'skill-3'];
   const frames = {};
   await Promise.all(actions.map(async (action) => {
-    const path = [asset.directory, asset.name, `${action}.png`].map(encodeURIComponent).join('/');
-    const url = new URL(`./pixel-sprites/animations/${path}`, document.baseURI);
+    const normalizedAssetName = normalize(asset.name);
+    const match = Object.entries(animationFiles).find(([path]) => {
+      const parts = path.split('/');
+      return parts[2] === asset.directory && normalize(parts[3]) === normalizedAssetName
+        && parts[4] === `${action}.webp`;
+    });
+    if (!match) return;
     try {
-      const response = await fetch(url);
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const image = new Image();
       image.decoding = 'async';
-      image.src = URL.createObjectURL(await response.blob());
-      try {
-        await image.decode();
-        if (image.naturalWidth % 4 !== 0) throw new Error('A spritesheet precisa conter quatro quadros iguais.');
-        const frameWidth = image.naturalWidth / 4;
-        frames[action] = Array.from({ length: 4 }, (_, index) => {
-          const frame = document.createElement('canvas');
-          frame.width = frameWidth;
-          frame.height = image.naturalHeight;
-          const context = frame.getContext('2d');
-          context.imageSmoothingEnabled = false;
-          context.drawImage(image, index * frameWidth, 0, frameWidth, image.naturalHeight, 0, 0, frameWidth, image.naturalHeight);
-          return frame;
-        });
-      } finally {
-        URL.revokeObjectURL(image.src);
-      }
+      image.src = new URL(match[1], document.baseURI).href;
+      await image.decode();
+      frames[action] = Array(4).fill(image);
     } catch (error) {
-      console.warn(`Animação pixel indisponível: ${asset.name}/${action}`, error);
+      console.warn(`Animação indisponível: ${asset.name}/${action}`, error);
     }
   }));
-  if (frames.idle && frames.walk) {
-    frames.attack = frames.special || frames.idle;
+  if (frames.idle) {
+    frames.attack = frames.idle;
     sprite.frames = frames;
-    sprite.isPixelSheet = true;
+    sprite.isCharacterAnimation = true;
   }
 }
 
@@ -360,7 +359,7 @@ export async function loadSpriteImages(requestedAssets = spriteAssets, onProgres
         image.src = objectUrl;
         await image.decode();
         const sprite = prepareSpriteImage(image);
-        if (asset.directory === 'Protagonista') await loadPixelAnimationFrames(asset, sprite);
+        await loadCharacterAnimationFrames(asset, sprite);
         prepared.set(asset.key, sprite);
       } catch (error) {
         console.warn(`Sprite indisponível, usando fallback: ${asset.path}`, error);
