@@ -90,6 +90,8 @@
         <div class="settings-panel">
           <header class="settings-header"><div><span class="eyebrow">SISTEMA</span><h2 id="settings-title">CONFIGURAÇÕES</h2></div><button id="settings-close" type="button" aria-label="Fechar">×</button></header>
           <label class="settings-row"><span>Nome do jogador</span><input id="settings-player-name" type="text" maxlength="24" value="Jogador Local"></label>
+          <label class="settings-row"><span>Senha de desbloqueio</span><input id="settings-unlock-code" type="password" maxlength="24" value="" autocomplete="off" placeholder="Digite a senha"></label>
+          <button class="unlock-all-button" id="settings-unlock-all" type="button">DESBLOQUEAR PERSONAGENS E HISTÓRIAS</button>
           <div class="device-status"><span>DISPOSITIVO</span><strong id="settings-device">Detectando...</strong></div>
           <div class="settings-actions"><button id="settings-save" type="button">SALVAR CONFIGURAÇÕES</button><button id="settings-reset" type="button">RESETAR CONFIGURAÇÕES</button></div>
         </div>
@@ -153,6 +155,10 @@
         <div class="versus-select-content">
           <div class="selection-kicker">ESCOLHA SEUS LUTADORES</div>
           <h2>CHARACTER SELECT</h2>
+          <div class="versus-mode-choice" id="versus-mode-choice" aria-label="Tipo de duelo">
+            <button type="button" class="versus-mode-option" data-versus-type="cpu"><strong>VERSUS CONTRA CPU</strong><small>Enfrente um oponente controlado pelo jogo.</small></button>
+            <button type="button" class="versus-mode-option" data-versus-type="local"><strong>VERSUS LOCAL · 2 JOGADORES</strong><small>Dois jogadores no mesmo teclado.</small></button>
+          </div>
           <div class="versus-players">
             <article class="versus-player-card active" id="versus-player-one"><span>PLAYER 1</span><strong id="versus-name-one">JONATHAN JOESTAR</strong><small>W A S D · J ATAQUE · Q DASH · SHIFT CORRER</small></article>
             <div class="versus-mark" aria-hidden="true">VS</div>
@@ -209,7 +215,7 @@
       });
     </script>
     <script type="module">
-      import('./game.js?v=static-server-modes-fix-5').catch((error) => window.reportGameError(error));
+      import('./game.js?v=versus-local-story-review-unlock-6').catch((error) => window.reportGameError(error));
     </script>
   </body>
 </html>

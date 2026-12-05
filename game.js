@@ -202,6 +202,7 @@ const state = {
   sound: false,
   nextUiUpdate: 0,
   storyStage: null,
+  reviewStageIndex: null,
 };
 let audioContext;
 let musicTimer;
@@ -649,8 +650,8 @@ function continueStory() {
     case STORY_PHASES.NEXT_STAGE_UNLOCKED:
       if (finishStage(progress, stage)) {
         persistSave();
-        updateStoryPanel();
-        updateInterface(true);
+        continueStory();
+        openHistorySelection();
       }
       break;
     case STORY_PHASES.STAGE_COMPLETE: {
@@ -954,7 +955,7 @@ function syncActorFromPhysics(actor) {
   actor.lastValidY = y;
 }
 
-function resetBattle(mode = state.mode, { localPvp = false, opponentIndex = 1, versusVillain = null, trainingEnemy = 'rohan', aiLevel = 3, trainingBehavior = 'balanced' } = {}) {
+function resetBattle(mode = state.mode, { localPvp = false, opponentIndex = 1, versusVillain = null, trainingEnemy = 'rohan', aiLevel = 3, trainingBehavior = 'balanced', reviewStageIndex = null } = {}) {
   dioHurtSfxCount = 0;
   state.battleEpoch += 1;
   state.paused = false;
@@ -966,6 +967,7 @@ function resetBattle(mode = state.mode, { localPvp = false, opponentIndex = 1, v
   state.networkMirror = false;
   state.versusOpponentIndex = opponentIndex;
   state.versusVillain = versusVillain;
+  state.reviewStageIndex = mode === 'campaign' && Number.isInteger(reviewStageIndex) ? reviewStageIndex : null;
   state.secretPhase = 0;
   state.secretRunPhase = null;
   state.secretCampaignId = null;
@@ -975,10 +977,10 @@ function resetBattle(mode = state.mode, { localPvp = false, opponentIndex = 1, v
   document.body.classList.toggle('local-pvp', state.localPvp);
   document.body.classList.toggle('network-pvp', Boolean(lanMatch));
   $('#canvas-hint').innerHTML = state.localPvp
-    ? 'P1 WASD MOVER <span>·</span> SHIFT CORRER <span>·</span> Q DASH <span>·</span> J ATACAR <span>····</span> P2 SETAS <span>·</span> SHIFT DIREITO CORRER <span>·</span> NUM 0 DASH <span>·</span> ENTER ATACAR'
+    ? 'P1 WASD · SHIFT · Q DASH · J ATACAR · 1–4 PODERES <span>····</span> P2 SETAS · SHIFT DIR. · NUM 0 DASH · ENTER · NUM 1–4 PODERES'
     : 'W A S D MOVER <span>·</span> J GOLPEAR <span>·</span> 1–4 PODERES <span>·</span> F INTERAGIR <span>·</span> E ASSISTIR';
   $('#game').setAttribute('aria-label', state.localPvp
-    ? 'Versus local para duas pessoas. Player 1 usa W A S D, J, Q e Shift. Player 2 usa as setas, Enter, Numpad 0 e Shift direito.'
+    ? 'Versus local: P1 usa W A S D, Shift, Q, J e 1–4. P2 usa setas, Shift direito, Numpad 0, Enter e Numpad 1–4.'
     : 'Arena de combate. Use W A S D ou o joystick na tela para mover, Shift para correr, Q para esquivar com dash e J para atacar.');
   releaseJoystick();
   state.cooldowns = {};
@@ -1111,8 +1113,14 @@ function resetBattle(mode = state.mode, { localPvp = false, opponentIndex = 1, v
       : 'Versus contra CPU: derrote seu adversário.';
     }
   } else {
-    state.storyStage = currentCampaignStage();
-    if (currentCampaignProgress().phase === STORY_PHASES.BOSS_FIGHT && state.storyStage) createCampaignBoss();
+    state.storyStage = state.reviewStageIndex === null
+      ? currentCampaignStage()
+      : selectedCampaign().stages[state.reviewStageIndex] || currentCampaignStage();
+    if (state.reviewStageIndex !== null && state.storyStage) {
+      $('#story-panel').hidden = true;
+      $('#battle-message').textContent = `REVISÃO · ${state.storyStage.title} · O progresso salvo não será alterado.`;
+      createCampaignBoss(state.storyStage);
+    } else if (currentCampaignProgress().phase === STORY_PHASES.BOSS_FIGHT && state.storyStage) createCampaignBoss();
     else {
       state.enemies = [];
       attachPhysicsBodies();
@@ -1608,6 +1616,17 @@ function checkBattleEnd() {
     updateInterface(true);
     return;
   }
+  if (state.mode === 'campaign' && state.reviewStageIndex !== null) {
+    state.fightActive = false;
+    state.enemies = [];
+    attachPhysicsBodies();
+    $('#battle-message').textContent = `Revisão concluída: ${state.storyStage?.title}. Seu progresso foi preservado.`;
+    $('#fight-title').textContent = 'REVISÃO CONCLUÍDA';
+    showToast('Batalha revisada. Nenhum capítulo foi alterado.');
+    window.setTimeout(returnToChapterSelectionAfterReview, 1300);
+    updateInterface(true);
+    return;
+  }
   if (state.mode === 'final' && state.secretRunPhase === 'revenge-battle') {
     const campaign = currentSecretCampaign();
     const enemyId = state.enemies[0]?.id;
@@ -1761,6 +1780,7 @@ function update(dt, timestamp) {
   }
   state.player.attackTimer = Math.max(0, state.player.attackTimer - dt);
   state.player.hitFlash = Math.max(0, state.player.hitFlash - dt);
+  if (state.player.skillCooldowns) Object.keys(state.player.skillCooldowns).forEach((id) => { state.player.skillCooldowns[id] = Math.max(0, state.player.skillCooldowns[id] - dt); });
   const statuses = state.player.statuses;
   for (const key of ['freeze', 'slow', 'confuse', 'burn']) statuses[key] = Math.max(0, statuses[key] - dt);
   if (statuses.burn > 0 && state.fightActive) {
@@ -1936,7 +1956,7 @@ function playerDefeated() {
   window.setTimeout(() => {
     if (lanMatch?.slot === 1) return;
     if (state.player.hp > 0 || state.fightActive || state.paused) return;
-    resetBattle(state.mode, { opponentIndex: state.versusOpponentIndex, localPvp: state.localPvp });
+    resetBattle(state.mode, { opponentIndex: state.versusOpponentIndex, localPvp: state.localPvp, reviewStageIndex: state.reviewStageIndex });
     showToast('Batalha reiniciada. Tente outra estratégia.');
   }, 1700);
 }
@@ -2851,7 +2871,9 @@ function draw() {
     const enemyCharacter = enemy.playerTwo ? characters[state.versusOpponentIndex] : null;
     if (enemyCharacter && enemyCharacter.part >= 3) drawStand(enemy.x, enemy.y, enemyCharacter, enemy.facingX);
     const attacking = enemy.playerTwo ? enemy.attackTimer > 0 : (enemy.attackTimer ?? 9) < 0.35;
-    drawFighter(enemy.x, enemy.y, enemy.hitFlash > 0 ? '#ffffff' : enemy.color, false, enemy.size, enemy.playerTwo ? enemy.facingX : state.player.x < enemy.x ? -1 : 1, enemy.hitFlash, attacking ? 1 : 0, enemy.spriteAsset, enemy.isMoving || Boolean(enemy.body?.velocity?.x || enemy.body?.velocity?.y), enemy.playerTwo ? enemyCharacter.id : enemy.id, enemy.attackAction);
+    const bossRole = ['Boss-Secundário', 'Chefe-Final', 'Chefe-Secreto'].includes(enemy.spriteAsset?.directory);
+    const fighterScale = enemy.size * (bossRole && !enemy.playerTwo ? 1.35 : 1);
+    drawFighter(enemy.x, enemy.y, enemy.hitFlash > 0 ? '#ffffff' : enemy.color, false, fighterScale, enemy.playerTwo ? enemy.facingX : state.player.x < enemy.x ? -1 : 1, enemy.hitFlash, attacking ? 1 : 0, enemy.spriteAsset, enemy.isMoving || Boolean(enemy.body?.velocity?.x || enemy.body?.velocity?.y), enemy.playerTwo ? enemyCharacter.id : enemy.id, enemy.attackAction);
     if (enemy.empowered) {
       ctx.globalAlpha = 0.4 + Math.sin(state.elapsed * 7) * 0.13;
       ctx.strokeStyle = enemy.id === 'dio-heaven' ? '#f0d75a' : '#e18dca';
@@ -3024,8 +3046,20 @@ function handleKeyDown(event) {
   }
   state.keys.add(keyId);
   if (state.localPvp) {
-    if (lanMatch?.slot === 1 && !event.repeat && isP2Attack) lanActionCounts.attack += 1;
-    if (lanMatch?.slot === 1 && !event.repeat && isP2Dash) lanActionCounts.dash += 1;
+    if (!lanMatch) {
+      const playerTwo = state.enemies.find((enemy) => enemy.playerTwo);
+      const playerTwoSkill = /^Numpad[1-4]$/.test(event.code) ? Number(event.code.slice(-1)) - 1 : -1;
+      const playerOneSkill = /^Digit[1-4]$/.test(event.code) ? Number(event.code.slice(-1)) - 1 : -1;
+      if (!event.repeat && (key === 'j' || key === ' ')) performBasicAttack();
+      if (!event.repeat && isP2Attack) performPvpAttack(playerTwo, state.player);
+      if (!event.repeat && key === 'q') startDash(state.player);
+      if (!event.repeat && isP2Dash) startDash(playerTwo, true);
+      if (!event.repeat && playerOneSkill >= 0) performNetworkPvpSkill(state.player, playerTwo, playerOneSkill, selectedCharacter());
+      if (!event.repeat && playerTwoSkill >= 0) performNetworkPvpSkill(playerTwo, state.player, playerTwoSkill, characters[state.versusOpponentIndex]);
+      return;
+    }
+    if (lanMatch.slot === 1 && !event.repeat && isP2Attack) lanActionCounts.attack += 1;
+    if (lanMatch.slot === 1 && !event.repeat && isP2Dash) lanActionCounts.dash += 1;
     if (!event.repeat && (key === 'j' || key === ' ')) performBasicAttack();
     if (!event.repeat && isP2Attack) performPvpAttack(state.enemies.find((enemy) => enemy.playerTwo), state.player);
     if (!event.repeat && key === 'q') startDash(state.player);
@@ -3252,7 +3286,8 @@ function closeMatchModal() {
 }
 
 let historySelectedCharacter = state.selected;
-const versusSelection = { activePlayer: 0, players: [0, 1], opponentVillain: null };
+let historySelectedStageIndex = 0;
+const versusSelection = { activePlayer: 0, players: [0, 1], opponentVillain: null, opponentMode: null };
 
 function spritePreviewMarkup(asset, portraitDataUrl) {
   if (portraitDataUrl) return `<img src="${portraitDataUrl}" alt="">`;
@@ -3267,17 +3302,21 @@ function renderHistorySelection() {
   const campaign = getCampaignForCharacter(character.id);
   const progress = currentCampaignProgress(character.id);
   const currentStage = campaign.stages[progress.stageIndex] || null;
+  const selectedStage = campaign.stages[historySelectedStageIndex] || null;
+  const reviewingStage = Boolean(selectedStage && historySelectedStageIndex < progress.stageIndex);
   const unlocked = hasCampaignAccess(character.id);
   $('#history-protagonist').textContent = character.name.toUpperCase();
   $('#history-part').textContent = `PARTE ${character.part} · ${campaign.title.toUpperCase()}`;
-  $('#history-progress').textContent = currentStage
-    ? `CAPÍTULO ${progress.stageIndex + 1} / ${campaign.stages.length}`
+  $('#history-progress').textContent = selectedStage
+    ? `CAPÍTULO ${historySelectedStageIndex + 1} / ${campaign.stages.length}${reviewingStage ? ' · REVISÃO' : ''}`
     : 'CAMPANHA CONCLUÍDA';
-  $('#history-description').textContent = currentStage
-    ? `${currentStage.location} · ${currentStage.scene}`
+  $('#history-description').textContent = selectedStage
+    ? reviewingStage
+      ? `${selectedStage.location} · ${selectedStage.scene} · capítulo concluído; você pode revisar a batalha.`
+      : `${selectedStage.location} · ${selectedStage.scene}`
     : 'Todos os capítulos disponíveis desta campanha foram concluídos.';
-  $('#history-start').disabled = !unlocked || !currentStage;
-  $('#history-start').textContent = currentStage ? 'CONTINUAR CAPÍTULO' : 'JORNADA CONCLUÍDA';
+  $('#history-start').disabled = !unlocked || !selectedStage || (!reviewingStage && selectedStage !== currentStage);
+  $('#history-start').textContent = reviewingStage ? 'REVISAR CAPÍTULO' : currentStage ? 'CONTINUAR CAPÍTULO' : 'JORNADA CONCLUÍDA';
   $('#history-character-list').innerHTML = characters.map((entry, index) => {
     const available = hasCampaignAccess(entry.id);
     return `<button type="button" class="history-character${index === historySelectedCharacter ? ' selected' : ''}${available ? '' : ' locked'}" data-history-character="${index}" ${available ? '' : 'disabled'}>
@@ -3287,19 +3326,29 @@ function renderHistorySelection() {
   $('#history-stage-map').innerHTML = campaign.stages.map((entry, index) => {
     const done = index < progress.stageIndex;
     const current = index === progress.stageIndex;
-    const disabled = !unlocked || !current;
-    return `<button type="button" class="history-stage${done ? ' complete' : ''}${current ? ' current' : ''}${disabled ? ' locked' : ''}" data-history-stage="${index}" ${disabled ? 'disabled' : ''}>
-      <span class="stage-node">${done ? '✓' : String(index + 1).padStart(2, '0')}</span><span class="stage-copy"><strong>${entry.title}</strong><small>${entry.location}</small></span><span class="stage-state">${done ? 'CONCLUÍDO' : current ? 'ATUAL' : 'BLOQUEADO'}</span>
+    const selected = index === historySelectedStageIndex;
+    const disabled = !unlocked || (!done && !current);
+    return `<button type="button" class="history-stage${done ? ' complete' : ''}${current ? ' current' : ''}${selected ? ' selected' : ''}${disabled ? ' locked' : ''}" data-history-stage="${index}" ${disabled ? 'disabled' : ''}>
+      <span class="stage-node">${done ? '✓' : String(index + 1).padStart(2, '0')}</span><span class="stage-copy"><strong>${entry.title}</strong><small>${entry.location}</small></span><span class="stage-state">${done ? selected ? 'REVISAR' : 'CONCLUÍDO' : current ? 'ATUAL' : 'BLOQUEADO'}</span>
     </button>`;
   }).join('');
 }
 
 function openHistorySelection() {
   historySelectedCharacter = state.selected;
+  const progress = currentCampaignProgress(characters[historySelectedCharacter].id);
+  historySelectedStageIndex = Math.min(progress.stageIndex, getCampaignForCharacter(characters[historySelectedCharacter].id).stages.length - 1);
   hideModesModal();
   $('#history-select').hidden = false;
   renderHistorySelection();
   $('#history-back').focus();
+}
+
+function returnToChapterSelectionAfterReview() {
+  if (state.mode !== 'campaign' || state.reviewStageIndex === null) return;
+  state.reviewStageIndex = null;
+  openHistorySelection();
+  updateInterface(true);
 }
 
 function openVersusSelection() {
@@ -3366,14 +3415,21 @@ function renderVersusSelection() {
   const first = characters[versusSelection.players[0]] || characters[0];
   const second = characters[versusSelection.players[1]] || characters[1];
   const isTournamentLobby = lanMatch?.room?.mode === 'TORNEIO';
+  const localPvpSelected = !lanMatch && versusSelection.opponentMode === 'local';
   const cpuName = !lanMatch && versusSelection.opponentVillain?.name || second.name;
+  $('#versus-mode-choice').hidden = Boolean(lanMatch);
+  document.querySelectorAll('[data-versus-type]').forEach((button) => {
+    button.classList.toggle('selected', button.dataset.versusType === versusSelection.opponentMode);
+  });
   $('#versus-name-one').textContent = first.name.toUpperCase();
-  $('#versus-name-two').textContent = lanMatch ? second.name.toUpperCase() : `CPU · ${cpuName.toUpperCase()}`;
-  $('#versus-label-two').textContent = lanMatch ? 'PLAYER 2' : 'CPU';
-  $('#versus-controls-two').textContent = lanMatch ? '↑ ↓ ← → · ENTER ATAQUE · NUM 0 DASH · RSHIFT CORRER' : 'LUTA AUTOMATICAMENTE';
+  $('#versus-name-two').textContent = lanMatch ? second.name.toUpperCase() : localPvpSelected ? `PLAYER 2 · ${second.name.toUpperCase()}` : `CPU · ${cpuName.toUpperCase()}`;
+  $('#versus-label-two').textContent = lanMatch || localPvpSelected ? 'PLAYER 2' : 'CPU';
+  $('#versus-controls-two').textContent = lanMatch || localPvpSelected
+    ? '↑ ↓ ← → · ENTER · NUM 0 DASH · RSHIFT · NUM 1–4 PODERES'
+    : 'LUTA AUTOMATICAMENTE';
   $('#versus-player-one').classList.toggle('active', versusSelection.activePlayer === 0);
-  $('#versus-player-two').classList.toggle('active', Boolean(lanMatch) && versusSelection.activePlayer === 1);
-  $('#versus-player-two').style.cursor = lanMatch ? 'pointer' : 'default';
+  $('#versus-player-two').classList.toggle('active', (Boolean(lanMatch) && lanMatch.slot === 1) || (localPvpSelected && versusSelection.activePlayer === 1));
+  $('#versus-player-two').style.cursor = lanMatch || localPvpSelected ? 'pointer' : 'default';
   $('.versus-players').hidden = isTournamentLobby;
   const tournamentRoster = $('#versus-tournament-roster');
   tournamentRoster.hidden = !isTournamentLobby;
@@ -3392,17 +3448,23 @@ function renderVersusSelection() {
     $('#versus-start').disabled = lanMatch.room.started || (lanMatch.slot === 0 && !hostCanStart);
     $('#versus-start').textContent = lanMatch.room.started ? 'TORNEIO PRONTO' : lanMatch.slot === 0 ? 'INICIAR TORNEIO' : 'CONFIRMAR PERSONAGEM';
   } else {
-    $('#versus-start').disabled = false;
-    $('#versus-start').textContent = 'INICIAR BATALHA';
+    $('#versus-start').disabled = !lanMatch && !versusSelection.opponentMode;
+    $('#versus-start').textContent = lanMatch
+      ? 'CONFIRMAR PERSONAGEM'
+      : localPvpSelected
+        ? 'INICIAR VERSUS LOCAL'
+        : versusSelection.opponentMode === 'cpu'
+          ? 'INICIAR BATALHA CONTRA CPU'
+          : 'ESCOLHA CPU OU VERSUS LOCAL';
   }
   const characterCards = characters.map((character, index) => {
     const unlocked = hasCampaignAccess(character.id) && !(isTournamentLobby && lanMatch.room.started);
-    const selectedBy = versusSelection.players.flatMap((selection, player) => !versusSelection.opponentVillain && selection === index && (lanMatch || player === 0) ? [player + 1] : []);
+    const selectedBy = versusSelection.players.flatMap((selection, player) => !versusSelection.opponentVillain && selection === index && (lanMatch || localPvpSelected || player === 0) ? [player + 1] : []);
     return `<button type="button" class="versus-character${selectedBy.includes(1) ? ' p1-selected' : ''}${selectedBy.includes(2) ? ' p2-selected' : ''}${isTournamentLobby && selectedBy.length ? ' tournament-selected' : ''}${unlocked ? '' : ' locked'}" data-versus-character="${index}" style="--fighter-color:${character.color}" aria-label="${unlocked ? `Selecionar ${character.name}` : `${character.name} bloqueado`}" ${unlocked ? '' : 'disabled'}>
       ${spritePreviewMarkup(character.spriteAsset, character.portraitDataUrl)}<strong>${character.short}</strong><small>${unlocked ? `PARTE ${String(character.part).padStart(2, '0')}` : 'CAPÍTULO BLOQUEADO'}</small><i>${selectedBy.map((player) => `P${player}`).join(' + ')}</i>
     </button>`;
   }).join('');
-  const villainCards = lanMatch ? '' : getUnlockedVersusVillains().map((villain) => {
+  const villainCards = lanMatch || localPvpSelected ? '' : getUnlockedVersusVillains().map((villain) => {
     const selected = versusSelection.opponentVillain?.id === villain.id;
     return `<button type="button" class="versus-character villain-unlocked${selected ? ' p2-selected' : ''}" data-versus-villain="${villain.id}" style="--fighter-color:#94a8cf" aria-label="${selected ? 'Adversário selecionado: ' : 'Selecionar vilão: '}${villain.name}">
       ${spritePreviewMarkup(villain.spriteAsset, villain.portraitDataUrl)}<strong>${selected ? 'CPU SELECIONADA' : 'VILÃO DESBLOQUEADO'}</strong><small>PARTE ${String(villain.part).padStart(2, '0')} · ${villain.name.toUpperCase()}</small>
@@ -3415,6 +3477,8 @@ function renderVersusSelection() {
         ? `TORNEIO ${lanMatch.code} · 8 PARTICIPANTES CONFIRMADOS. Esta sala está pronta para o torneio.`
         : `TORNEIO ${lanMatch.code} · ${lanMatch.room.players.length}/8 PARTICIPANTES. Escolha seu personagem; o anfitrião inicia quando todos estiverem prontos.`
       : `SALA ${lanMatch.code} · VOCÊ É PLAYER ${lanMatch.slot + 1}. Escolha seu personagem e aguarde o anfitrião.`
+    : localPvpSelected
+    ? 'Versus local: P1 usa WASD, Shift, Q, J e 1–4. P2 usa setas, Shift direito, Numpad 0, Enter e Numpad 1–4.'
     : versusSelection.opponentVillain
     ? `CPU: ${versusSelection.opponentVillain.name} · vilão liberado ao concluir a Parte ${versusSelection.opponentVillain.part}.`
     : `Escolha seu personagem. A CPU usará ${second.name}; vilões de Partes concluídas também ficam disponíveis.`;
@@ -3445,11 +3509,12 @@ function startLocalVersus() {
     }).catch((error) => { $('#versus-hint').textContent = error.message; });
     return;
   }
+  if (!versusSelection.opponentMode) return;
   state.selected = versusSelection.players[0];
   $('#versus-select').hidden = true;
   $('#title-screen').hidden = true;
   beginGameFromMenu();
-  resetBattle('versus', { localPvp: Boolean(lanMatch), opponentIndex: versusSelection.players[1], versusVillain: versusSelection.opponentVillain });
+  resetBattle('versus', { localPvp: versusSelection.opponentMode === 'local', opponentIndex: versusSelection.players[1], versusVillain: versusSelection.opponentVillain });
   updateInterface(true);
 }
 
@@ -3470,24 +3535,51 @@ $('#history-character-list').addEventListener('click', (event) => {
   const card = event.target.closest('[data-history-character]');
   if (!card || card.disabled) return;
   historySelectedCharacter = Number(card.dataset.historyCharacter);
+  const campaign = getCampaignForCharacter(characters[historySelectedCharacter].id);
+  historySelectedStageIndex = Math.min(currentCampaignProgress(characters[historySelectedCharacter].id).stageIndex, campaign.stages.length - 1);
   renderHistorySelection();
 });
 $('#history-stage-map').addEventListener('click', (event) => {
   const stage = event.target.closest('[data-history-stage]');
-  if (stage && !stage.disabled) renderHistorySelection();
+  if (stage && !stage.disabled) {
+    historySelectedStageIndex = Number(stage.dataset.historyStage);
+    renderHistorySelection();
+  }
 });
 $('#history-start').addEventListener('click', () => {
   const character = characters[historySelectedCharacter];
   if (!hasCampaignAccess(character.id)) return;
+  const progress = currentCampaignProgress(character.id);
+  const review = historySelectedStageIndex < progress.stageIndex;
+  if (!review && historySelectedStageIndex !== progress.stageIndex) return;
   state.selected = historySelectedCharacter;
   $('#history-select').hidden = true;
   $('#title-screen').hidden = true;
   beginGameFromMenu();
-  resetBattle('campaign');
+  resetBattle('campaign', { reviewStageIndex: review ? historySelectedStageIndex : null });
 });
 $('#history-back').addEventListener('click', () => returnSelectionToModes('#history-select'));
-$('#versus-player-one').addEventListener('click', () => { if (!lanMatch) { versusSelection.activePlayer = 0; renderVersusSelection(); } });
-$('#versus-player-two').addEventListener('click', () => { if (lanMatch) { versusSelection.activePlayer = 1; renderVersusSelection(); } });
+$('#versus-mode-choice').addEventListener('click', (event) => {
+  const option = event.target.closest('[data-versus-type]');
+  if (!option || lanMatch) return;
+  versusSelection.opponentMode = option.dataset.versusType;
+  versusSelection.opponentVillain = null;
+  versusSelection.activePlayer = 0;
+  if (versusSelection.opponentMode === 'local') {
+    const unlocked = characters.map((character, index) => hasCampaignAccess(character.id) ? index : -1).filter((index) => index >= 0);
+    versusSelection.players[1] = unlocked.find((index) => index !== versusSelection.players[0]) ?? versusSelection.players[0];
+  } else {
+    versusSelection.players[1] = characters.findIndex((character, index) => index !== versusSelection.players[0] && hasCampaignAccess(character.id));
+    if (versusSelection.players[1] < 0) versusSelection.players[1] = versusSelection.players[0];
+  }
+  renderVersusSelection();
+});
+$('#versus-player-one').addEventListener('click', () => {
+  if (!lanMatch && versusSelection.opponentMode === 'local') { versusSelection.activePlayer = 0; renderVersusSelection(); }
+});
+$('#versus-player-two').addEventListener('click', () => {
+  if (lanMatch || versusSelection.opponentMode === 'local') { versusSelection.activePlayer = 1; renderVersusSelection(); }
+});
 $('#versus-roster').addEventListener('click', (event) => {
   const villainCard = event.target.closest('[data-versus-villain]');
   if (villainCard && !lanMatch) {
@@ -3497,13 +3589,15 @@ $('#versus-roster').addEventListener('click', (event) => {
   }
   const card = event.target.closest('[data-versus-character]');
   if (!card) return;
-  const slot = lanMatch ? lanMatch.slot : 0;
+  const slot = lanMatch ? lanMatch.slot : versusSelection.opponentMode === 'local' ? versusSelection.activePlayer : 0;
   versusSelection.players[slot] = Number(card.dataset.versusCharacter);
   if (!lanMatch) {
     versusSelection.opponentVillain = null;
-    const available = characters.map((_, index) => index).filter((index) => index !== versusSelection.players[0] && hasCampaignAccess(characters[index].id));
-    versusSelection.players[1] = available[0] ?? versusSelection.players[0];
-    versusSelection.activePlayer = 0;
+    if (versusSelection.opponentMode === 'cpu' && slot === 0) {
+      const available = characters.map((_, index) => index).filter((index) => index !== versusSelection.players[0] && hasCampaignAccess(characters[index].id));
+      versusSelection.players[1] = available[0] ?? versusSelection.players[0];
+      versusSelection.activePlayer = 0;
+    }
   } else {
     versusSelection.activePlayer = 1 - versusSelection.activePlayer;
   }
@@ -3557,8 +3651,36 @@ function detectDevice() {
 function openSettingsModal() {
   $('#settings-modal').hidden = false;
   $('#settings-player-name').value = gameSettings.playerName || 'Jogador Local';
+  $('#settings-unlock-code').value = '';
   $('#settings-device').textContent = detectDevice();
   $('#settings-close').focus();
+}
+
+function unlockAllGameProgress() {
+  save.advanced = characters.map((character) => character.id);
+  save.supreme = characters.map((character) => character.id);
+  save.story.unlockedCampaignIds = campaigns.map((campaign) => campaign.id);
+  for (const campaign of campaigns) {
+    const progress = save.story.campaigns[campaign.id];
+    progress.stageIndex = campaign.stages.length;
+    progress.phase = STORY_PHASES.CAMPAIGN_COMPLETE;
+    progress.completedStageIds = campaign.stages.map((stage) => stage.id);
+    progress.defeatedEnemyIds = campaign.stages.flatMap((stage) => stage.enemies.map((enemy) => enemy.id));
+    progress.completedObjectiveIds = campaign.stages.map((stage) => stage.objective?.id).filter(Boolean);
+  }
+  save.story.secretUnlocked = true;
+  save.story.secretStageIndex = campaigns.length;
+  save.story.secretDefeatedCampaignIds = campaigns.map((campaign) => campaign.id);
+  save.story.secretFinalAvailable = true;
+  save.story.secretFinalPhase = 0;
+  save.story.secretFinalComplete = false;
+  persistSave();
+  buildRoster();
+  updateInterface(true);
+  if (!$('#history-select').hidden) renderHistorySelection();
+  $('#settings-unlock-code').value = '';
+  $('#settings-modal').hidden = true;
+  showToast('DESBLOQUEIO COMPLETO · PERSONAGENS, HABILIDADES E TODAS AS CAMPANHAS');
 }
 
 $('#settings-button').addEventListener('click', openSettingsModal);
@@ -3580,6 +3702,15 @@ $('#settings-reset').addEventListener('click', () => {
   gameSettings = { playerName: 'Jogador Local' };
   $('#settings-player-name').value = gameSettings.playerName;
   showToast('Configurações locais restauradas.');
+});
+$('#settings-unlock-all').addEventListener('click', () => {
+  if ($('#settings-unlock-code').value.trim() !== 'Jojo-M') {
+    $('#settings-unlock-code').value = '';
+    showToast('Senha incorreta. Confira o código e tente novamente.');
+    $('#settings-unlock-code').focus();
+    return;
+  }
+  unlockAllGameProgress();
 });
 
 let activeMatchMode = 'RANQUEADA';
@@ -4088,6 +4219,7 @@ $('#modes-grid').addEventListener('click', (event) => {
     choosingOnlineMode = false;
     openHistorySelection();
   } else if (mode === 'versus') {
+    versusSelection.opponentMode = null;
     openVersusSelection();
   } else if (mode === 'multiplayer') {
     renderMultiplayerModes();
